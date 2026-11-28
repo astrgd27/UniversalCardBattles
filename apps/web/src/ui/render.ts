@@ -4,10 +4,10 @@ import { home, library, savesScreen, setup, tutorialsScreen } from './menus.ts';
 import { decks, gallery } from './decks.ts';
 import { cardFace, h, noteEl } from './kit.ts';
 import { table } from './table.ts';
-import { campaignScreen, encounterScreen, rewardScreen, shopScreen } from './campaign.ts';
+import { campaignScreen, encounterScreen, rewardScreen, runScreen, shopScreen } from './campaign.ts';
 import { makerScreen } from './maker.ts';
 
-const SCREENS = { library, home, setup, saves: savesScreen, tutorials: tutorialsScreen, decks, gallery, game: table, campaign: campaignScreen, encounter: encounterScreen, reward: rewardScreen, shop: shopScreen, maker: makerScreen };
+const SCREENS = { library, home, setup, saves: savesScreen, tutorials: tutorialsScreen, decks, gallery, game: table, campaign: campaignScreen, encounter: encounterScreen, run: runScreen, reward: rewardScreen, shop: shopScreen, maker: makerScreen };
 
 export function render(ui: UI, A: any) {
   document.documentElement.dataset.theme = ui.theme;

@@ -8,7 +8,7 @@ import { clearCustomArt, loadCustomArt, setCustomArt } from './art.ts';
 import { type SortKey, deckFromText, deckToText, toggleToken } from './search.ts';
 import { makeAgent, type Agent, type AgentInfo } from '#ai';
 import {
-  type Campaign, type Granted, type Line, type Profile, type Tutorial, CampaignError, allowedOptions, allowedTemplates, buy, campaignOf, finishTutorial, isExpected, readShowing, stepKind, tutorialAgent, encounterAgent, finishEncounter, migrateProfile, newProfile,
+  type Campaign, type Granted, type Line, type Profile, type Tutorial, type RunNews, CampaignError, startRun, abandonRun, takeChoice, craft, allowedOptions, allowedTemplates, buy, campaignOf, finishTutorial, isExpected, readShowing, stepKind, tutorialAgent, encounterAgent, finishEncounter, migrateProfile, newProfile,
   ownedErrors, startEncounter,
 } from '#campaign';
 import { makeBackup, readBackup } from './backup.ts';
@@ -20,7 +20,7 @@ import { cardZoom } from './ui/kit.ts';
 import { type MakerUI, makerActions, registerPublished } from './maker.ts';
 
 export type Seat = 'human' | 'heuristic' | 'random' | 'planner';
-export type Screen = 'library' | 'home' | 'setup' | 'game' | 'decks' | 'gallery' | 'campaign' | 'encounter' | 'reward' | 'shop' | 'saves' | 'tutorials' | 'maker';
+export type Screen = 'library' | 'home' | 'setup' | 'game' | 'decks' | 'gallery' | 'campaign' | 'encounter' | 'run' | 'reward' | 'shop' | 'saves' | 'tutorials' | 'maker';
 /** Choosing targets for an action template, or answering a pending decision. */
 export interface Selection { tpl?: Template; slot: number; picks: Record<string, string[]> }
 export interface DeckEdit { name: string; original: string | null; deck: Record<string, string[]>; section: string; campaign?: boolean }
@@ -55,12 +55,14 @@ export interface UI {
   filter: string;
   gallery: string | null; // card id enlarged in the gallery
   profile: Profile | null; // campaign profile of the open module
+  preview?: boolean; // a Workshop battle preview: the throwaway profile is never saved
   camp: { enc: string; seq: number } | null; // campaign encounter being played
   encounter: string | null; // encounter selected on the map
   campDeck: string;
   dialog: { lines: Line[]; i: number } | null;
   dialogSeen: number; // last in-match dialogue event acknowledged
-  reward: { won: boolean; granted: Granted | null; lines: Line[]; enc: string } | null;
+  reward: { won: boolean; granted: Granted | null; lines: Line[]; enc: string; bonus?: Granted | null; run?: RunNews } | null;
+  shopTab?: 'buy' | 'craft'; craftQ?: string;
   reveal: string[] | null; // cards from a purchase being revealed
   sort: SortKey;
   sample: string[] | null; // sample opening hand in the deckbuilder
@@ -303,7 +305,15 @@ export function pendingDialogue(): { seq: number; speaker: string; text: string 
   return null;
 }
 export const campaign = (): Campaign | undefined => (ui.mod ? campaignOf(ui.mod) : undefined);
-function saveProfile() { if (ui.mod && ui.profile) store.set(PROFILE(ui.mod.manifest.moduleId), ui.profile); }
+function saveProfile() {
+  if (!ui.mod || !ui.profile || ui.preview) return;
+  const key = PROFILE(ui.mod.manifest.moduleId);
+  store.set(key, ui.profile);
+  // rolling backups: the last 5 distinct saves, newest first (restorable from the campaign screen)
+  const baks = store.get<{ at: string; p: Profile }[]>(`${key}:bak`, []);
+  if (JSON.stringify(baks[0]?.p) !== JSON.stringify(ui.profile)) store.set(`${key}:bak`, [{ at: new Date().toISOString(), p: ui.profile }, ...baks].slice(0, 5));
+}
+export const profileBackups = (): { at: string; p: Profile }[] => (ui.mod ? store.get(`${PROFILE(ui.mod.manifest.moduleId)}:bak`, []) : []);
 function campaignError(e: unknown): UI['note'] {
   return e instanceof CampaignError ? { title: 'Not possible', text: e.reasons.join('\n') } : { title: 'Error', text: String(e) };
 }
@@ -631,7 +641,41 @@ export const actions = {
     ui.profile = null;
     redraw();
   },
-  openEncounter(id: string) {
+  openRun(id: string) {
+    const r = campaign()!.runs![id];
+    ui.encounter = id;
+    ui.campDeck = ui.profile?.run?.id === id ? ui.profile.run.deck : ui.campDeck in (ui.profile?.decks ?? {}) ? ui.campDeck : Object.keys(ui.profile!.decks)[0];
+    ui.dialog = r.intro?.length && ui.profile?.run?.id !== id ? { lines: r.intro, i: 0 } : null;
+    actions.go('run');
+  },
+  startRun() {
+    try { ui.profile = startRun(ui.mod!, campaign()!, ui.profile!, ui.encounter!, ui.campDeck); saveProfile(); } catch (e) { ui.note = campaignError(e); return redraw(); }
+    actions.openEncounter(campaign()!.runs![ui.encounter!].battles[0], true);
+  },
+  abandonRun() { if (!window.confirm('Give up this run? You will start over from the first battle.')) return; ui.profile = abandonRun(ui.profile!); saveProfile(); redraw(); },
+  takeChoice(card: string) { try { ui.profile = takeChoice(campaign()!, ui.profile!, card); saveProfile(); } catch (e) { ui.note = campaignError(e); } redraw(); },
+  craftCard(card: string) { try { ui.profile = craft(campaign()!, ui.profile!, card); saveProfile(); ui.reveal = [card]; } catch (e) { ui.note = campaignError(e); } redraw(); },
+  setShopTab(t: 'buy' | 'craft') { ui.shopTab = t; redraw(); },
+  setCraftQ(q: string) { ui.craftQ = q; redraw(); },
+  exportProfile() {
+    const p = ui.profile; if (!p) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(p, null, 1)], { type: 'application/json' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: `${p.module}-progress.json` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+  async importProfile(file: File) {
+    try {
+      const p = migrateProfile(JSON.parse(await file.text()));
+      if (p.module !== ui.mod!.manifest.moduleId) throw new CampaignError([`this save is for "${p.module}", not this game`]);
+      if (ui.profile && !window.confirm('Replace your current progress with the imported save?')) return;
+      ui.profile = p; saveProfile(); ui.note = { title: 'Progress imported', text: 'Your saved progress is back.' };
+    } catch (e) { ui.note = e instanceof CampaignError ? campaignError(e) : { title: 'Could not import', text: 'That file is not a saved progress file.' }; }
+    redraw();
+  },
+  restoreBackup(i: number) {
+    const b = profileBackups()[i]; if (!b || !window.confirm(`Restore your progress from ${new Date(b.at).toLocaleString()}?`)) return;
+    ui.profile = migrateProfile(structuredClone(b.p)); saveProfile(); redraw();
+  },
+  openEncounter(id: string, noIntroSkip = false) {
     const en = campaign()!.encounters[id];
     ui.encounter = id;
     ui.campDeck = ui.campDeck in (ui.profile?.decks ?? {}) ? ui.campDeck : Object.keys(ui.profile!.decks)[0];
@@ -669,14 +713,17 @@ export const actions = {
   finishCampaignMatch() {
     const c = campaign()!;
     const { enc, seq } = ui.camp!;
-    const r = finishEncounter(c, ui.profile!, enc, seq, ui.match!.s.result!);
+    const me = ui.match!.s.players[0];
+    const r = finishEncounter(c, ui.profile!, enc, seq, ui.match!.s.result!, 'p0', { turns: ui.match!.s.turn.n, life: me?.vars?.life ?? 0 });
     ui.profile = r.profile;
     saveProfile();
     clearTimeout(autoTimer);
     autoTimer = undefined;
     store.del(SLOT(ui.mod!.manifest.moduleId, 'auto'));
     const en = c.encounters[enc];
-    ui.reward = { won: r.won, granted: r.granted, lines: (r.won ? en.outro : en.defeat) ?? [], enc };
+    const run = r.run ? c.runs![r.run.id] : undefined;
+    ui.reward = { won: r.won, granted: r.granted, enc, bonus: r.bonus, run: r.run,
+      lines: [...((r.won ? en.outro : en.defeat) ?? []), ...(r.run?.done ? run!.outro ?? [] : r.run?.failed ? run!.defeat ?? [] : [])] };
     Object.assign(ui, { match: null, camp: null });
     actions.go('reward');
   },

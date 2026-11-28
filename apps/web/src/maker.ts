@@ -4,6 +4,7 @@ import type { Mod } from '#engine';
 import type { Match } from '#engine';
 import { IllegalAction, commitAction, createMatch, determinize, listActions, observe, submitDecision } from '#engine';
 import { makeAgent } from '#ai';
+import { campaignOf, newProfile } from '#campaign';
 import { packFiles } from '#sdk';
 import { type Blueprint, type CardBP, type Problem, BLUEPRINTS, RECIPES, applyRecipe, build, surpriseRecipes, type WizAnswers, WIZARD, optionsFor, wizardBuild, cardsFromCsv, cardsToCsv, compileBlueprint, fromBlueprint, normalize, rulebookMarkdown, slug, featuresOf, fitIssues, exportScripts, importScripts, readScripts, STARTER_SCRIPTS, libraryEntry, type LibraryScript, type ScriptBundle } from '#maker';
 import { MODULES, SOURCES } from './modules.ts';
@@ -363,12 +364,33 @@ export function makerActions(ui: any, redraw: () => void, A: any) {
       award('playtest', 40, 'Quest complete: playtest your game.');
       A.newGame();
     },
+    /** Plays one campaign battle straight from the Workshop: its dialogue, twists, AI and after-battle lines, with every deck and card available. */
+    mkPlayBattle(id: string) {
+      const p = cur();
+      if (!p) return;
+      const { mod, problems: probs } = build(p.bp);
+      if (!mod) { ui.note = { title: 'Fix the bugs first', text: probs.filter((x) => x.level === 'bug').map((x) => `• ${x.text}`).join('\n') }; return redraw(); }
+      const c = campaignOf(mod);
+      if (!c?.encounters[id]) { ui.note = { title: 'Not available', text: 'Turn the campaign on and check the battle has a deck.' }; return redraw(); }
+      MODULES.set(mod.manifest.moduleId, mod);
+      const prof = newProfile(mod, c, 1);
+      prof.decks = Object.fromEntries(p.bp.decks.filter((d) => mod.decks?.[d.id]).map((d) => [d.name, structuredClone(mod.decks![d.id])]));
+      prof.collection = Object.fromEntries(mod.cards.map((k) => [k.id, 99]));
+      for (const k of [...Object.keys(c.encounters), ...Object.keys(c.runs ?? {})]) if (k !== id) prof.wins[k] = 1; // gates open
+      for (const k of c.encounters[id].excludes ?? []) delete prof.wins[k];
+      const rid = Object.entries(c.runs ?? {}).find(([, r]) => r.battles.includes(id));
+      if (rid) prof.run = { id: rid[0], i: rid[1].battles.indexOf(id), deck: Object.keys(prof.decks)[0] };
+      Object.assign(ui, { mod, profile: prof, preview: true, makerReturn: mk().project });
+      award('campaign', 40, 'Quest complete: playtest a campaign battle.');
+      A.openEncounter(id);
+    },
     mkBack() {
       const m = ui.match;
       if (m?.s.result && ui.seats[0] === 'human' && ui.seats[1] !== 'human' && m.s.result.winners?.includes('p0')) {
         const q = questFor('test'); award(q.quest, q.xp, 'Quest complete: win a playtest against the AI.');
       }
       ui.makerReturn = null; ui.match = null; ui.mod = null;
+      if (ui.preview) { ui.preview = false; ui.profile = null; ui.camp = null; }
       Object.assign(ui, { screen: 'maker', note: null, sel: null, menu: null, paused: false });
       window.scrollTo(0, 0);
       redraw();

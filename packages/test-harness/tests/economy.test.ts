@@ -24,7 +24,7 @@ test('economy: neither part enabled means no campaign data; the starter economy 
   assert.deepEqual(validateCampaign(mod, c), []);
   assert.ok(build(b2).mod, build(b2).problems.map((p) => p.text).join('; '));
   assert.equal(c.currencies!.length, 2);
-  assert.deepEqual(c.chapters.map((ch) => ch.nodes), [['rookie', 'rival'], ['champion']], 'tiers become chapters');
+  assert.deepEqual(c.chapters.map((ch) => ch.nodes), [['rookie', 'rival'], ['champion', 'gauntlet']], 'tiers become chapters; runs are nodes, their battles are not');
 });
 
 test('economy: pick-one free starters, a free first pack then a price, a locked deck and a second currency', () => {
@@ -72,4 +72,145 @@ test('economy: a shop-only game has no battles; old single-currency profiles mig
   assert.deepEqual(validateCampaign(mod, c), []);
   const old = migrateProfile({ v: 1, module: 'x', currency: 40, collection: {}, decks: {}, wins: {}, bought: {}, ledger: [], seq: 0, seed: 1, active: null });
   assert.equal(old.v, 2); assert.equal(old.currency, 40);
+});
+
+// ---------------------------------------------------------------- robustness: runs, branching, bonus objectives, choices, dupes, crafting, pity
+import { abandonRun, craft, craftPrice, openPack, runOf, startRun, takeChoice } from '#campaign';
+const win = { winners: ['p0'], reason: 'test' } as any, lose = { winners: ['p1'], reason: 'test' } as any;
+function rig() {
+  const g = game();
+  const c = structuredClone(g.c);
+  const p0 = buy(c, newProfile(g.mod, c, 11), 'starter-1', g.mod).profile;
+  return { ...g, c, p0, deck: Object.keys(p0.decks)[0] };
+}
+const play = (g: ReturnType<typeof rig>, p: any, id: string, won: boolean, stats?: { turns: number; life: number }) => {
+  const s = startEncounter(g.mod, g.c, p, id, g.deck, 1);
+  return finishEncounter(g.c, s.profile, id, s.profile.active!.seq, won ? win : lose, 'p0', stats);
+};
+
+test('runs: battles in order with one locked deck; a loss starts over; the last win pays the run reward', () => {
+  const g = rig();
+  g.c.encounters.r1 = { ...structuredClone(g.c.encounters.rookie), name: 'Run 1' };
+  g.c.encounters.r2 = { ...structuredClone(g.c.encounters.rookie), name: 'Run 2' };
+  g.c.runs = { gauntlet: { name: 'The Gauntlet', battles: ['r1', 'r2'], rewards: { first: { coins: { gems: 7 } } } } };
+  g.c.chapters[0].nodes.push('gauntlet');
+  assert.deepEqual(validateCampaign(g.mod, g.c), []);
+  assert.equal(runOf(g.c, 'r2'), 'gauntlet');
+  let p = g.p0;
+  assert.throws(() => startEncounter(g.mod, g.c, p, 'r1', g.deck, 1), /start the run/);
+  p = startRun(g.mod, g.c, p, 'gauntlet', g.deck);
+  assert.throws(() => startEncounter(g.mod, g.c, p, 'r2', g.deck, 1), /not the next battle/);
+  let r = play(g, p, 'r1', true); p = r.profile;
+  assert.equal(r.run?.step, 1); assert.equal(p.run?.i, 1);
+  r = play(g, p, 'r2', false); p = r.profile;
+  assert.ok(r.run?.failed && !p.run, 'a loss ends the run: start over');
+  p = startRun(g.mod, g.c, p, 'gauntlet', g.deck);
+  p = play(g, p, 'r1', true).profile;
+  r = play(g, p, 'r2', true); p = r.profile;
+  assert.ok(r.run?.done && p.wins.gauntlet === 1 && balance(g.c, p, 'gems') === 7 + 2 /* r1, r2 first wins */ * 1, `run reward paid (${balance(g.c, p, 'gems')})`);
+  assert.equal(nodeState(g.c, p, 'gauntlet'), 'won');
+  assert.equal(abandonRun(startRun(g.mod, g.c, p, 'gauntlet', g.deck)).run, null);
+});
+
+test('branching: unlocked by any one win; a chosen path locks the other; borrowed decks need no collection', () => {
+  const g = rig();
+  g.c.encounters.left = { ...structuredClone(g.c.encounters.rookie), name: 'Left', requires: undefined, excludes: ['right'] };
+  g.c.encounters.right = { ...structuredClone(g.c.encounters.rookie), name: 'Right', requires: undefined, excludes: ['left'] };
+  g.c.encounters.after = { ...structuredClone(g.c.encounters.rookie), name: 'After', requires: undefined, requiresAny: ['left', 'right'], playerDeck: Object.keys(g.mod.decks!)[1] };
+  g.c.chapters[0].nodes.push('left', 'right', 'after');
+  assert.deepEqual(validateCampaign(g.mod, g.c), []);
+  let p = g.p0;
+  assert.equal(nodeState(g.c, p, 'after'), 'locked');
+  p = play(g, p, 'left', true).profile;
+  assert.equal(nodeState(g.c, p, 'right'), 'locked', 'the other path is closed');
+  assert.equal(nodeState(g.c, p, 'after'), 'open', 'any one of the paths opens it');
+  p.collection = {}; // the borrowed deck doesn't need owned cards
+  assert.doesNotThrow(() => startEncounter(g.mod, g.c, p, 'after', 'no such deck', 1));
+});
+
+test('bonus objectives pay once; reward choices; bundles; rising prices; duplicates become currency; crafting; pity timers', () => {
+  const g = rig();
+  const cards = Object.keys(g.p0.collection);
+  g.c.encounters.rookie.bonus = { turns: 8, life: 1, reward: { coins: { gems: 3 } } };
+  g.c.encounters.rookie.rewards = { first: { choose: cards.slice(0, 3) } };
+  let p = play(g, g.p0, 'rookie', true, { turns: 12, life: 5 }).profile;
+  assert.equal(balance(g.c, p, 'gems'), 0, 'too slow: no bonus');
+  assert.deepEqual(p.choice?.options, cards.slice(0, 3));
+  const had = p.collection[cards[1]] ?? 0;
+  p = takeChoice(g.c, p, cards[1]);
+  assert.ok(!p.choice && p.collection[cards[1]] === had + 1, 'the chosen card is added');
+  let r = play(g, p, 'rookie', true, { turns: 6, life: 5 }); p = r.profile;
+  assert.ok(r.bonus && balance(g.c, p, 'gems') === 3, 'bonus met');
+  p = play(g, p, 'rookie', true, { turns: 6, life: 5 }).profile;
+  assert.equal(balance(g.c, p, 'gems'), 3, 'bonus is paid once');
+  // bundle + rising price
+  g.c.shop!.push({ id: 'bundle2', name: 'Bundle', price: 10, priceStep: 5, bundle: { packs: ['core'], coins: { gems: 2 } } });
+  assert.deepEqual(validateCampaign(g.mod, g.c), []);
+  const gold = balance(g.c, p, 'gold');
+  p = buy(g.c, p, 'bundle2', g.mod).profile;
+  assert.equal(balance(g.c, p, 'gold'), gold - 10); assert.equal(balance(g.c, p, 'gems'), 5);
+  assert.equal(priceOf(g.c.shop!.find((i) => i.id === 'bundle2')!, p), 15, 'the next one costs more');
+  // duplicates and crafting
+  g.c.rarity = Object.fromEntries(Object.keys(g.mod.decks!).flatMap(() => []));
+  g.c.dupes = { max: 2, currency: 'gems', value: { '*': 1 } };
+  g.c.craft = { currency: 'gold', cost: { '*': 20 } };
+  p.collection[cards[0]] = 2;
+  const gems = balance(g.c, p, 'gems');
+  p = takeChoice(g.c, { ...p, choice: { key: 'k', options: [cards[0]] } }, cards[0]);
+  assert.ok(p.collection[cards[0]] === 2 && balance(g.c, p, 'gems') === gems + 1, 'a third copy becomes a gem');
+  assert.throws(() => craft(g.c, p, cards[0]), /most copies/);
+  p.collection[cards[2]] = 0;
+  assert.equal(craftPrice(g.c, cards[2]), 20);
+  const g2 = balance(g.c, p, 'gold');
+  p = craft(g.c, p, cards[2]);
+  assert.ok(p.collection[cards[2]] === 1 && balance(g.c, p, 'gold') === g2 - 20);
+  // pity: a rare at least every 2 packs
+  const pool = g.c.boosters!.core.slots.flatMap((s) => s.pool);
+  g.c.rarity = Object.fromEntries(pool.map((x, i) => [x, i === pool.length - 1 ? 'rare' : 'common']));
+  g.c.boosters!.core = { name: 'Core', slots: [{ count: 2, pool: pool.slice(0, -1) }, { count: 1, pool }], pity: { every: 2, rarity: 'rare' } };
+  const rare = pool[pool.length - 1];
+  const pp = structuredClone(p);
+  let sawRare = 0;
+  for (let i = 0; i < 6; i++) { const got = openPack(g.c, pp, 'core', [i + 1, 7, 9, 13]); if (got.includes(rare)) sawRare++; else assert.ok((pp.pity!.core ?? 0) < 2, 'never two packs in a row without a rare'); }
+  assert.ok(sawRare >= 3, `pity guarantees rares (${sawRare})`);
+});
+
+test('Workshop economy: twists, boss phases, runs, cards and bundles compile; the stuck-player check catches dead ends', async () => {
+  const { economyIssues } = await import('#maker');
+  const { bp, mod, c } = game((b) => {
+    const unit = b.cards.find((k) => b.types.find((t) => t.id === k.type)?.role === 'unit')!.id;
+    const e = b.economy!.campaign!.encounters;
+    e[0].twists = { oppLife: 5, myCards: 1, oppUnit: unit };
+    e[2].boss = { at: 'life', n: 10, say: 'Enough!', aggressive: true, summon: unit };
+    e[0].choose = [unit]; e[0].cards = [unit];
+    e.push({ ...structuredClone(e[0]), id: 'g1', name: 'Gauntlet 1', twists: undefined }, { ...structuredClone(e[0]), id: 'g2', name: 'Gauntlet 2', twists: undefined });
+    b.economy!.campaign!.runs = [{ id: 'gauntlet', name: 'Gauntlet', battles: ['g1', 'g2'], tier: 2, requires: ['rookie'], first: { gems: 5 } }];
+    b.economy!.shop!.items.push({ id: 'single', name: 'A Card', kind: 'card', ref: unit, price: 20, repeat: 3 }, { id: 'bndl', name: 'Bundle', kind: 'bundle', ref: '', price: 80, repeat: 'forever', priceStep: 10, bundle: { packs: ['core', 'core'], coins: { gems: 1 } } });
+    b.economy!.dupes = { max: 3, currency: 'gems', value: { common: 1, rare: 3 } };
+    b.economy!.craft = { currency: 'gold', cost: { common: 20, rare: 80 } };
+    b.economy!.shop!.boosters[0].pity = { every: 3, rarity: 'rare' };
+  });
+  assert.deepEqual(validateCampaign(mod, c), []);
+  assert.ok(build(bp).mod, build(bp).problems.filter((p) => p.level === 'bug').map((p) => p.text).join('; '));
+  const r = c.encounters.rookie, ch = c.encounters.champion;
+  assert.ok((r.scenario!.setup as any[]).some((x) => x[0] === 'inc' && x[3] === 5) && (r.scenario!.setup as any[]).some((x) => x[0] === 'create'));
+  assert.equal(ch.scenario!.triggers![0].on, 'changed');
+  assert.deepEqual(ch.ai?.phases?.['2'], { bias: { attack: 3 } });
+  assert.ok(c.runs!.gauntlet.battles.length === 2 && c.chapters.some((x) => x.nodes.includes('gauntlet')) && !c.chapters.some((x) => x.nodes.includes('g1')), 'run battles are only reached through the run');
+  assert.ok(c.shop!.find((i) => i.id === 'single')?.card && c.shop!.find((i) => i.id === 'bndl')?.bundle?.packs?.length === 2);
+  assert.ok(c.dupes && c.craft && c.boosters!.core.pity, 'duplicates, crafting and pity reach the module');
+  // the match really starts with the twists
+  const p = buy(c, newProfile(mod, c, 2), 'starter-1', mod).profile;
+  const s = startEncounter(mod, c, p, 'rookie', Object.keys(p.decks)[0], 3);
+  assert.ok(s.opts.scenario, 'scenario passed to the match');
+  // stuck-player check
+  const bad = structuredClone(bp);
+  bad.economy!.campaign!.encounters[0].requires = ['champion']; // rookie <-> champion: a circle
+  bad.economy!.shop!.items = bad.economy!.shop!.items.filter((i) => i.kind !== 'bundle'); // bundles keep paying gems, so drop it here
+  delete bad.economy!.dupes; // and so do duplicates
+  bad.economy!.shop!.items.push({ id: 'gemmy', name: 'Gem Hoard', kind: 'booster', ref: 'core', price: 999, currency: 'gems', repeat: 'once' });
+  const iss = economyIssues(bad).map((q) => q.text).join('\n');
+  assert.match(iss, /can never be unlocked/);
+  assert.match(iss, /Nobody can ever afford "Gem Hoard"/);
+  assert.equal(economyIssues(bp).filter((q) => q.level === 'bug').length, 0, 'the example has no dead ends');
 });

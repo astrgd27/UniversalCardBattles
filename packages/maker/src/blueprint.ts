@@ -206,21 +206,34 @@ export interface Move {
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'mythic';
 export interface CurrencyBP { id: string; name: string; icon?: string; start: number }
 /** A booster pack: slots, each drawing `count` random cards from a pool (by rarity, type and/or color, or a card list). */
-export interface BoosterBP { id: string; name: string; slots: { count: number; rarity?: Rarity; type?: string; color?: string; cards?: string[] }[] }
+export interface BoosterBP { id: string; name: string; slots: { count: number; rarity?: Rarity; type?: string; color?: string; cards?: string[] }[]; pity?: { every: number; rarity: Rarity } } // pity: at least one card of this rarity (or better) every N packs
 /** Something for sale. repeat: 'once' (one copy), 'forever' (no limit) or a number (that many). group: items sharing a group
  *  are a "choose one" set (e.g. pick a free starter). requires: campaign wins needed before it is for sale. */
-export interface ShopItemBP { id: string; name: string; kind: 'booster' | 'deck'; ref: string; price: number; currency?: string; repeat: 'once' | 'forever' | number;
-  group?: string; requires?: string[]; firstPrice?: number; badge?: string; text?: string }
+export interface ShopItemBP { id: string; name: string; kind: 'booster' | 'deck' | 'card' | 'bundle'; ref: string; price: number; currency?: string; repeat: 'once' | 'forever' | number;
+  group?: string; requires?: string[]; firstPrice?: number; badge?: string; text?: string;
+  priceStep?: number; // each purchase costs this much more
+  bundle?: { packs?: string[]; coins?: Record<string, number>; cards?: string[] } } // kind 'card': ref is a card id; kind 'bundle': what the bundle holds
 export interface LineBP { speaker: string; text: string }
 /** A campaign battle: an opponent with a Workshop deck and an AI level, rewards per currency, a tier, prerequisites and dialogue. */
 export interface EncounterBP { id: string; name: string; opponent: string; portrait?: string; deck: string; ai: 'random' | 'heuristic' | 'planner'; tier: number;
   requires?: string[]; repeatable?: boolean; before?: LineBP[]; win?: LineBP[]; lose?: LineBP[];
-  first?: Record<string, number>; repeat?: Record<string, number>; loss?: Record<string, number>; packs?: string[] } // first/repeat/loss: currency id -> amount; packs: boosters given on the first win
+  first?: Record<string, number>; repeat?: Record<string, number>; loss?: Record<string, number>; packs?: string[];
+  cards?: string[]; choose?: string[]; // first win: these cards, and a pick of one of these
+  requiresAny?: string[]; excludes?: string[]; // unlocked by any one of these wins; locked for good once one of these is won (pick a path)
+  playerDeck?: string; // a borrowed deck the player must use
+  bonus?: { turns?: number; life?: number; reward: Record<string, number> }; // win within N turns and/or with N+ life: paid once
+  twists?: { oppLife?: number; myLife?: number; oppCards?: number; myCards?: number; oppUnit?: string; myUnit?: string }; // starting changes: extra life, extra cards, a unit already in play
+  boss?: { at: 'life' | 'turn'; n: number; say?: string; aggressive?: boolean; summon?: string } } // a boss phase: at N life (or from turn N) it speaks, can summon a card and fights harder
+/** A battle run: battles in order with one deck; a loss starts it over. */
+export interface RunBP { id: string; name: string; portrait?: string; battles: string[]; tier: number; requires?: string[]; requiresAny?: string[]; excludes?: string[];
+  before?: LineBP[]; win?: LineBP[]; lose?: LineBP[]; first?: Record<string, number>; repeat?: Record<string, number> } // first/repeat/loss: currency id -> amount; packs: boosters given on the first win
 export interface Economy {
   currencies: CurrencyBP[]; // up to 5; the first is the main one
   starterDecks: string[]; // decks every player starts with (Workshop deck ids)
   shop?: { enabled: boolean; boosters: BoosterBP[]; items: ShopItemBP[] };
-  campaign?: { enabled: boolean; name: string; intro?: LineBP[]; tiers: string[]; encounters: EncounterBP[] };
+  campaign?: { enabled: boolean; name: string; intro?: LineBP[]; tiers: string[]; encounters: EncounterBP[]; runs?: RunBP[] };
+  dupes?: { max: number; currency: string; value: Partial<Record<Rarity, number>> }; // copies beyond max become currency
+  craft?: { currency: string; cost: Partial<Record<Rarity, number>> }; // make cards for a price by rarity
 }
 export interface CardBP {
   id: string; name: string; type: string;

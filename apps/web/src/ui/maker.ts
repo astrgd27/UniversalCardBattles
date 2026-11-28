@@ -2,7 +2,7 @@
 // previews, the ability builder, playtests, the AI lab, publishing and the Script Lab). Everything edits a blueprint.
 import type { Mod } from '#engine';
 import {
-  type Ability, type Blueprint, type CardBP, type Cond, type Effect, type TargetPick, pickText, USAGE, balanceReport, setCardCost, shopOn, campaignOn, slotPool, starterEconomy, type EffectKind, type Phase, type Role, type TargetKind, type When,
+  type Ability, type Blueprint, type CardBP, type Cond, type Effect, type TargetPick, pickText, USAGE, balanceReport, setCardCost, shopOn, campaignOn, slotPool, starterEconomy, economyIssues, type EffectKind, type Phase, type Role, type TargetKind, type When,
   KEYWORD_RULES, RECIPES, ROLES, setRecipeOpt, featuresOf, fitIssues, COND_OP, EVENT_TEXT, UNIT_ROLES, cardText, costLabel, effectText, rulebook, slug,
   type RecipeOpt, type LibraryScript, STARTER_SCRIPTS, type WizAnswers, type WizStep, WIZARD, optionsFor, wizardBuild,
 } from '#maker';
@@ -1175,26 +1175,98 @@ function shopView(bp: Blueprint, A: any) {
           bp.colors.length > 0 && sel(bp, A, [...bpth, 'slots', si, 'color'], colorOpts, { label: 'Color', map: (v) => v || undefined }),
           h('span', { class: 'muted' }, `${slotPool(bp, sl).length} cards can appear`),
           h('button', { class: 'x', onclick: () => A.mkEdit((x: Blueprint) => { x.economy!.shop!.boosters[bi].slots.splice(si, 1); }), 'aria-label': 'Remove slot' }, '🗑'))),
-        h('button', { class: 'chip', onclick: () => A.mkEdit((x: Blueprint) => { x.economy!.shop!.boosters[bi].slots.push({ count: 1, rarity: 'rare' }); }) }, '+ slot')); }),
+        h('button', { class: 'chip', onclick: () => A.mkEdit((x: Blueprint) => { x.economy!.shop!.boosters[bi].slots.push({ count: 1, rarity: 'rare' }); }) }, '+ slot'),
+        row(num(bp, A, [...bpth, 'pity', 'every'], { label: 'Pity: guarantee every N packs (0 = off)', min: 0, max: 50 }),
+          b.pity?.every ? sel(bp, A, [...bpth, 'pity', 'rarity'], RARITIES, { label: 'at least' }) : null)); }),
       h('button', { 'data-act': 'mk-add-booster', onclick: () => A.mkEdit((x: Blueprint) => { const s = x.economy!.shop!; s.boosters.push({ id: nextId('pack', s.boosters.map((q) => q.id)), name: `${x.name} Booster`, slots: [{ count: 5, rarity: 'common' }, { count: 2, rarity: 'uncommon' }, { count: 1, rarity: 'rare' }] }); }) }, '+ Booster pack')),
     panel('For sale', hint('Each item sells a booster pack or a deck. "Choose one" groups make a pick-one set (give them price 0 for free starters). A promo first price makes the first purchase cheaper (or free). Locks keep an item off sale until campaign battles are won.'),
       shop.items.map((it, ii) => { const ip: Path = ['economy', 'shop', 'items', ii]; return h('div', { class: 'mk-sub mk-shop-item', 'data-item': it.id },
-        row(txt(bp, A, [...ip, 'name'], { label: 'Name' }), sel(bp, A, [...ip, 'kind'], [['booster', 'Booster pack'], ['deck', 'Deck']], { label: 'Sells' }),
-          sel(bp, A, [...ip, 'ref'], it.kind === 'deck' ? bp.decks.map((d) => [d.id, d.name] as [string, string]) : shop.boosters.map((b) => [b.id, b.name] as [string, string]), { label: it.kind === 'deck' ? 'Deck' : 'Pack' }),
+        row(txt(bp, A, [...ip, 'name'], { label: 'Name' }), sel(bp, A, [...ip, 'kind'], [['booster', 'Booster pack'], ['deck', 'Deck'], ['card', 'A single card'], ['bundle', 'A bundle']], { label: 'Sells' }),
+          it.kind !== 'bundle' && sel(bp, A, [...ip, 'ref'], it.kind === 'deck' ? bp.decks.map((d) => [d.id, d.name] as [string, string]) : it.kind === 'card' ? collectible(bp) : shop.boosters.map((b) => [b.id, b.name] as [string, string]),
+            { label: it.kind === 'deck' ? 'Deck' : it.kind === 'card' ? 'Card' : 'Pack' }),
           num(bp, A, [...ip, 'price'], { label: 'Price', min: 0, max: 100000 }), sel(bp, A, [...ip, 'currency'], curOpts, { label: 'Paid in', map: (v) => (v === eco.currencies[0].id ? undefined : v) }),
           h('button', { class: 'x', onclick: () => A.mkEdit((x: Blueprint) => { x.economy!.shop!.items.splice(ii, 1); }), 'aria-label': 'Remove item' }, '🗑')),
         row(h('label', { class: 'fld' }, h('span', {}, 'Can be bought'), h('select', { 'aria-label': 'Can be bought', onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; A.mkSet([...ip, 'repeat'], v === 'once' || v === 'forever' ? v : Number(v)); } },
             [['once', 'once'], ['forever', 'any number of times'], ['3', '3 times'], ['5', '5 times'], ['10', '10 times']].map(([v, l]) => h('option', { value: v, selected: String(it.repeat) === v }, l)))),
           txt(bp, A, [...ip, 'group'], { label: '"Choose one" group', ph: 'e.g. starter' }), num(bp, A, [...ip, 'firstPrice'], { label: 'Promo: first price', min: 0, max: 100000, dflt: it.price }),
+          num(bp, A, [...ip, 'priceStep'], { label: 'Price rises by (each buy)', min: 0, max: 10000 }),
           txt(bp, A, [...ip, 'badge'], { label: 'Badge', ph: 'New, Promo…' }), txt(bp, A, [...ip, 'text'], { label: 'Description', wide: true })),
+        it.kind === 'bundle' && h('div', { class: 'mk-sub' }, h('strong', {}, 'The bundle holds'),
+          h('div', { class: 'mk-row' }, shop.boosters.map((b) => h('label', { class: 'fld' }, h('span', {}, `${b.name} ×`), h('input', { type: 'number', min: 0, max: 20, value: (it.bundle?.packs ?? []).filter((x) => x === b.id).length, 'aria-label': `${b.name} packs`,
+            onchange: (e: Event) => A.mkEdit((x: Blueprint) => { const t = x.economy!.shop!.items[ii]; const n = Math.max(0, Number((e.target as HTMLInputElement).value) || 0); t.bundle ??= {}; t.bundle.packs = [...(t.bundle.packs ?? []).filter((q) => q !== b.id), ...Array(n).fill(b.id)]; }) })))),
+          h('div', { class: 'mk-row' }, eco.currencies.map((c) => num(bp, A, [...ip, 'bundle', 'coins', c.id], { label: `${c.icon ?? ''} ${c.name}`, min: 0, max: 100000 }))),
+          cardPicker(bp, A, [...ip, 'bundle', 'cards'], 'Cards')),
         encs.length > 0 && h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, 'Locked until you beat:'), encs.map((en) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!it.requires?.includes(en.id),
           onchange: (e: Event) => A.mkEdit((x: Blueprint) => { const i2 = x.economy!.shop!.items[ii]; const on = (e.target as HTMLInputElement).checked; i2.requires = on ? [...new Set([...(i2.requires ?? []), en.id])] : (i2.requires ?? []).filter((r) => r !== en.id); if (!i2.requires.length) delete i2.requires; }) }), en.name)))); }),
       row(h('button', { 'data-act': 'mk-add-item', onclick: () => A.mkEdit((x: Blueprint) => { const s = x.economy!.shop!; s.items.push({ id: nextId('item', s.items.map((q) => q.id)), name: s.boosters[0]?.name ?? 'Deck', kind: s.boosters.length ? 'booster' : 'deck', ref: s.boosters[0]?.id ?? x.decks[0]?.id ?? '', price: 50, repeat: s.boosters.length ? 'forever' : 'once' }); }, 'shop') }, '+ Item'),
         h('button', { class: 'ghost', 'data-act': 'mk-add-starters', onclick: () => A.mkEdit((x: Blueprint) => { const s = x.economy!.shop!; for (const d of x.decks.slice(0, 4)) if (!s.items.some((q) => q.kind === 'deck' && q.ref === d.id && q.group === 'starter'))
           s.items.push({ id: nextId('starter', s.items.map((q) => q.id)), name: d.name, kind: 'deck', ref: d.id, price: 0, repeat: 'once', group: 'starter', badge: 'Starter', text: 'Free: choose one to begin.' }); }, 'shop') }, '+ Free starter pick (choose one of your decks)'))),
+    dupesCraftPanel(bp, A),
   ];
 }
+/** Collectible cards (for card pickers). */
+const collectible = (bp: Blueprint): [string, string][] => bp.cards.filter((c) => !['token', 'leader'].includes(bp.types.find((t) => t.id === c.type)?.role ?? '')).map((c) => [c.id, c.name]);
+/** A list of cards: chips with ✕, and a picker that adds one. */
+function cardPicker(bp: Blueprint, A: any, path: Path, label: string) {
+  const list = (get(bp, path) ?? []) as string[];
+  return h('div', { class: 'mk-row mk-cardpick' }, h('span', { class: 'muted' }, label),
+    list.map((id, i) => h('span', { class: 'chip' }, bp.cards.find((c) => c.id === id)?.name ?? id, h('button', { class: 'x', 'aria-label': 'Remove', onclick: () => A.mkEdit((b: Blueprint) => { get(b, path).splice(i, 1); }) }, '✕'))),
+    h('select', { 'aria-label': `Add to ${label}`, onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; if (!v) return; A.mkEdit((b: Blueprint) => { let o: any = b; for (const k of path.slice(0, -1)) o = (o[k] ??= {}); (o[path[path.length - 1]] ??= []).push(v); }); } },
+      [['', '+ add a card'], ...collectible(bp)].map(([v, l]) => h('option', { value: v }, l))));
+}
+/** Duplicate protection (extra copies become currency) and crafting (make a card for a price), by rarity. */
+function dupesCraftPanel(bp: Blueprint, A: any) {
+  const eco = bp.economy!;
+  const curOpts = eco.currencies.map((c) => [c.id, `${c.icon ?? ''} ${c.name}`] as [string, string]);
+  const byR = (path: Path) => h('div', { class: 'mk-row' }, RARITIES.map(([r, n]) => num(bp, A, [...path, r], { label: n, min: 0, max: 100000 })));
+  return panel('Duplicates & crafting', hint('Duplicate protection turns copies beyond the limit into currency. Crafting lets players make any card for a price. Both go by card rarity.'),
+    row(h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!eco.dupes, 'data-act': 'mk-dupes', onchange: (e: Event) => A.mkEdit((b: Blueprint) => { if ((e.target as HTMLInputElement).checked) b.economy!.dupes = { max: b.setup.maxCopies || 3, currency: b.economy!.currencies[b.economy!.currencies.length - 1].id, value: { common: 1, uncommon: 2, rare: 5, mythic: 10 } }; else delete b.economy!.dupes; }) }), 'Duplicate protection'),
+      eco.dupes && num(bp, A, ['economy', 'dupes', 'max'], { label: 'Keep at most', min: 1, max: 99 }), eco.dupes && sel(bp, A, ['economy', 'dupes', 'currency'], curOpts, { label: 'Extras become' })),
+    eco.dupes && byR(['economy', 'dupes', 'value']),
+    row(h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!eco.craft, 'data-act': 'mk-craft', onchange: (e: Event) => A.mkEdit((b: Blueprint) => { if ((e.target as HTMLInputElement).checked) b.economy!.craft = { currency: b.economy!.currencies[b.economy!.currencies.length - 1].id, cost: { common: 5, uncommon: 15, rare: 40, mythic: 100 } }; else delete b.economy!.craft; }) }), 'Crafting'),
+      eco.craft && sel(bp, A, ['economy', 'craft', 'currency'], curOpts, { label: 'Paid in' })),
+    eco.craft && byR(['economy', 'craft', 'cost']));
+}
 
+const unitOpts = (bp: Blueprint): [string, string][] => bp.cards.filter((c) => ['unit', 'evolution', 'token'].includes(bp.types.find((t) => t.id === c.type)?.role ?? '')).map((c) => [c.id, c.name]);
+/** Checkbox list of other battles and runs, for a gate field (requires, requiresAny, excludes). */
+function gateRow(bp: Blueprint, A: any, path: Path, key: 'requires' | 'requiresAny' | 'excludes', label: string, self: string) {
+  const camp = bp.economy!.campaign!;
+  const others = [...camp.encounters.map((e) => [e.id, e.name]), ...(camp.runs ?? []).map((r) => [r.id, `🏁 ${r.name}`])].filter(([id]) => id !== self);
+  if (!others.length) return null;
+  const cur = (get(bp, [...path, key]) ?? []) as string[];
+  return h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, label), others.map(([id, name]) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: cur.includes(id),
+    onchange: (e: Event) => A.mkEdit((b: Blueprint) => { const t = get(b, path); const on = (e.target as HTMLInputElement).checked; t[key] = on ? [...new Set([...(t[key] ?? []), id])] : (t[key] ?? []).filter((q: string) => q !== id); if (!t[key].length) delete t[key]; }) }), name)));
+}
+/** The stuck-player check, shown in the station. */
+function economyCheck(bp: Blueprint) {
+  const iss = economyIssues(bp);
+  return panel('Can players get stuck?', iss.length ? h('ul', { class: 'mk-econ-check' }, iss.map((q) => h('li', { class: q.level }, `${q.level === 'bug' ? '⛔' : '💡'} ${q.text}`)))
+    : h('p', { class: 'good', 'data-check': 'ok' }, '✓ Every battle can be unlocked, and every item can be bought and afforded.'));
+}
+/** Battle runs: battles won in a row with one deck; a loss starts the run over. */
+function runsPanel(bp: Blueprint, A: any) {
+  const camp = bp.economy!.campaign!, eco = bp.economy!;
+  const runs = camp.runs ?? [];
+  const tierOpts = camp.tiers.map((t, i) => [String(i + 1), `${i + 1}. ${t}`] as [string, string]);
+  const encOpts = camp.encounters.map((e) => [e.id, e.name] as [string, string]);
+  return panel('Battle runs', hint('A run is a series of battles that must be won in a row with the same deck; a loss starts it over. Its battles are only played through the run. Rewards are paid when the whole run is won.'),
+    runs.map((r, ri) => { const rp: Path = ['economy', 'campaign', 'runs', ri]; return h('details', { class: 'mk-sub mk-run', open: ri === runs.length - 1, 'data-run': r.id }, h('summary', {}, `🏁 ${r.name} — ${r.battles.length} battles in a row`),
+      row(txt(bp, A, [...rp, 'name'], { label: 'Run name' }), txt(bp, A, [...rp, 'portrait'], { label: 'Icon' }), sel(bp, A, [...rp, 'tier'], tierOpts, { label: 'Tier', map: Number }),
+        h('button', { class: 'x', onclick: () => A.mkEdit((b: Blueprint) => { b.economy!.campaign!.runs!.splice(ri, 1); }), 'aria-label': 'Remove run' }, '🗑')),
+      h('ol', { class: 'mk-run-list' }, r.battles.map((bid, bi) => h('li', {}, camp.encounters.find((e) => e.id === bid)?.name ?? bid,
+        bi > 0 && h('button', { class: 'ghost', 'aria-label': 'Move up', onclick: () => A.mkEdit((b: Blueprint) => { const l = b.economy!.campaign!.runs![ri].battles; [l[bi - 1], l[bi]] = [l[bi], l[bi - 1]]; }) }, '↑'),
+        h('button', { class: 'x', 'aria-label': 'Remove from run', onclick: () => A.mkEdit((b: Blueprint) => { b.economy!.campaign!.runs![ri].battles.splice(bi, 1); }) }, '✕')))),
+      h('select', { 'aria-label': 'Add a battle to the run', 'data-act': 'mk-run-add', onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; if (v) A.mkEdit((b: Blueprint) => { b.economy!.campaign!.runs![ri].battles.push(v); }); } },
+        [['', '+ add a battle'], ...encOpts.filter(([id]) => !runs.some((q) => q.battles.includes(id)))].map(([v, l]) => h('option', { value: v }, l))),
+      gateRow(bp, A, rp, 'requires', 'Unlocked after beating:', r.id), gateRow(bp, A, rp, 'requiresAny', 'Or after any one of:', r.id),
+      h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, 'Run reward (first):'), eco.currencies.map((c) => num(bp, A, [...rp, 'first', c.id], { label: `${c.icon ?? ''} ${c.name}`, min: 0, max: 100000 }))),
+      h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, 'Each later run:'), eco.currencies.map((c) => num(bp, A, [...rp, 'repeat', c.id], { label: `${c.icon ?? ''} ${c.name}`, min: 0, max: 100000 }))),
+      linesEditor(bp, A, [...rp, 'before'], 'Before the run', 'Narrator'), linesEditor(bp, A, [...rp, 'win'], 'After winning the run', 'Narrator'), linesEditor(bp, A, [...rp, 'lose'], 'When the run is lost', 'Narrator')); }),
+    h('button', { 'data-act': 'mk-add-run', onclick: () => A.mkEdit((b: Blueprint) => { const c2 = b.economy!.campaign!; const list = (c2.runs ??= []);
+      list.push({ id: nextId('run', [...list.map((q) => q.id), ...c2.encounters.map((e) => e.id)]), name: 'The Gauntlet', portrait: '🏁', battles: [], tier: c2.tiers.length, first: { [b.economy!.currencies[0].id]: 150 }, repeat: { [b.economy!.currencies[0].id]: 30 },
+        before: [{ speaker: 'Narrator', text: 'Win them all in a row, with one deck. Lose once and you start over.' }] }); }, 'campaign') }, '+ Battle run'));
+}
 function campaignView(bp: Blueprint, A: any) {
   const head = enableBox(bp, A, 'campaign', 'Adds a Campaign to your game\'s menu: battles against opponents you set up, each with its own deck and AI level, rewards in your currencies, tiers, locks and dialogue before and after.');
   if (!campaignOn(bp)) return [head];
@@ -1210,6 +1282,8 @@ function campaignView(bp: Blueprint, A: any) {
       camp.tiers.map((_, i) => row(txt(bp, A, ['economy', 'campaign', 'tiers', i], { label: `Tier ${i + 1}` }),
         camp.tiers.length > 1 && h('button', { class: 'x', onclick: () => A.mkEdit((b: Blueprint) => { const c2 = b.economy!.campaign!; c2.tiers.splice(i, 1); for (const e of c2.encounters) if (e.tier > i + 1) e.tier--; else if (e.tier === i + 1) e.tier = Math.max(1, i); }), 'aria-label': 'Remove tier' }, '🗑'))),
       h('button', { class: 'chip', onclick: () => A.mkEdit((b: Blueprint) => { b.economy!.campaign!.tiers.push(`Chapter ${b.economy!.campaign!.tiers.length + 1}`); }) }, '+ tier')),
+    runsPanel(bp, A),
+    economyCheck(bp),
     panel('Battles', hint('Opponents play a deck you designed in Decks. Rewards are paid in each currency: a first win, each replay win, and even a loss.'),
       camp.encounters.map((en, ei) => { const ep: Path = ['economy', 'campaign', 'encounters', ei]; return h('details', { class: 'mk-sub mk-battle', open: ei === camp.encounters.length - 1, 'data-battle': en.id },
         h('summary', {}, `${en.portrait ?? '⚔'} ${en.name} — vs ${en.opponent} (tier ${en.tier}${en.requires?.length ? `, after ${en.requires.length} win${en.requires.length > 1 ? 's' : ''}` : ''})`),
@@ -1219,7 +1293,22 @@ function campaignView(bp: Blueprint, A: any) {
           sel(bp, A, [...ep, 'tier'], tierOpts, { label: 'Tier', map: Number }), chk(bp, A, [...ep, 'repeatable'], 'Can be replayed')),
         camp.encounters.length > 1 && h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, 'Unlocked after beating:'), camp.encounters.filter((o) => o.id !== en.id).map((o) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!en.requires?.includes(o.id),
           onchange: (e: Event) => A.mkEdit((b: Blueprint) => { const t = b.economy!.campaign!.encounters[ei]; const on = (e.target as HTMLInputElement).checked; t.requires = on ? [...new Set([...(t.requires ?? []), o.id])] : (t.requires ?? []).filter((r) => r !== o.id); }) }), o.name))),
+        gateRow(bp, A, ep, 'requiresAny', 'Or unlocked by any one of:', en.id), gateRow(bp, A, ep, 'excludes', 'Closes for good if you beat (pick a path):', en.id),
+        row(sel(bp, A, [...ep, 'playerDeck'], [['', "the player's own deck"], ...deckOpts], { label: 'Player fights with', map: (v) => v || undefined }),
+          h('button', { class: 'cta small', 'data-act': 'mk-play-battle', onclick: () => A.mkPlayBattle(en.id) }, '▶ Playtest this battle')),
         coinRow([...ep, 'first'], 'First win:'), coinRow([...ep, 'repeat'], 'Each replay win:'), coinRow([...ep, 'loss'], 'A loss:'),
+        cardPicker(bp, A, [...ep, 'cards'], 'First win: cards'), cardPicker(bp, A, [...ep, 'choose'], 'First win: choose one of'),
+        h('div', { class: 'mk-sub' }, h('strong', {}, 'Bonus objective (paid once)'), row(num(bp, A, [...ep, 'bonus', 'turns'], { label: 'Win within turns (0 = any)', min: 0, max: 99 }),
+          bp.win.life > 0 && num(bp, A, [...ep, 'bonus', 'life'], { label: 'With at least life (0 = any)', min: 0, max: 100000 })), coinRow([...ep, 'bonus', 'reward'], 'Bonus:')),
+        h('div', { class: 'mk-sub' }, h('strong', {}, 'Twists at the start'), row(
+          bp.win.life > 0 && num(bp, A, [...ep, 'twists', 'oppLife'], { label: 'Opponent extra life', min: -1000, max: 100000 }), bp.win.life > 0 && num(bp, A, [...ep, 'twists', 'myLife'], { label: 'Your extra life (− = handicap)', min: -1000, max: 100000 }),
+          num(bp, A, [...ep, 'twists', 'oppCards'], { label: 'Opponent extra cards', min: 0, max: 10 }), num(bp, A, [...ep, 'twists', 'myCards'], { label: 'Your extra cards', min: 0, max: 10 }),
+          sel(bp, A, [...ep, 'twists', 'oppUnit'], [['', 'none'], ...unitOpts(bp)], { label: 'Opponent starts with', map: (v) => v || undefined }),
+          sel(bp, A, [...ep, 'twists', 'myUnit'], [['', 'none'], ...unitOpts(bp)], { label: 'You start with', map: (v) => v || undefined }))),
+        h('div', { class: 'mk-sub' }, h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!en.boss, onchange: (e: Event) => A.mkEdit((b: Blueprint) => { const t = b.economy!.campaign!.encounters[ei]; if ((e.target as HTMLInputElement).checked) t.boss = { at: b.win.life > 0 ? 'life' : 'turn', n: b.win.life > 0 ? Math.max(1, Math.round(b.win.life / 2)) : 5, say: 'Now I am angry!', aggressive: true }; else delete t.boss; }) }), h('strong', {}, 'Boss phase')),
+          en.boss && row(sel(bp, A, [...ep, 'boss', 'at'], bp.win.life > 0 ? [['life', 'when its life drops to'], ['turn', 'from turn']] : [['turn', 'from turn']], { label: 'Starts' }), num(bp, A, [...ep, 'boss', 'n'], { label: 'N', min: 1, max: 100000 }),
+            txt(bp, A, [...ep, 'boss', 'say'], { label: 'It says', wide: true }), chk(bp, A, [...ep, 'boss', 'aggressive'], 'Fights harder (attacks more)'),
+            sel(bp, A, [...ep, 'boss', 'summon'], [['', 'no summon'], ...unitOpts(bp)], { label: 'Summons', map: (v) => v || undefined }))),
         packs.length > 0 && h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, 'Packs on the first win:'), packs.map((p) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!en.packs?.includes(p.id),
           onchange: (e: Event) => A.mkEdit((b: Blueprint) => { const t = b.economy!.campaign!.encounters[ei]; const on = (e.target as HTMLInputElement).checked; t.packs = on ? [...(t.packs ?? []), p.id] : (t.packs ?? []).filter((q) => q !== p.id); }) }), p.name))),
         linesEditor(bp, A, [...ep, 'before'], 'Before the battle', en.opponent), linesEditor(bp, A, [...ep, 'win'], 'After a win', en.opponent), linesEditor(bp, A, [...ep, 'lose'], 'After a loss', en.opponent)); }),

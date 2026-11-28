@@ -538,6 +538,27 @@ A survey of about 30 published TCG rulebooks (`docs/COVERAGE.md`, second table) 
 - **Game screens:** a wallet with every currency, prices in their currency, promo prices, locks and the AI level before a battle.
 - Tests: `economy.test.ts`; the e2e run fills the example, publishes, claims a starter, buys the free first pack and checks a locked deck.
 
+## Done: shop and campaign robustness
+- **Runs:** battles in a row with one locked deck; a loss starts over; there's a run reward.
+- **Battles:**
+  - branching (`requiresAny`, `excludes`);
+  - borrowed decks;
+  - bonus objectives (turns / life, paid once);
+  - card and choose-one rewards;
+  - twists and boss phases (compiled to scenarios).
+- **Shop:**
+  - single cards and bundles;
+  - rising prices;
+  - pity timers;
+  - duplicate protection;
+  - crafting;
+  - pack contents shown.
+- **Stuck-player check** (`economyIssues`): unreachable battles, dead locks, unaffordable items and currencies that never pay out. It shows in lint and in the Campaign station.
+- **Playtest a battle** straight from the Workshop (a throwaway profile that's never saved).
+- **Saved progress:** export / import, plus five rolling backups (storage is IndexedDB, with persistent storage requested).
+- Tests: `economy.test.ts` (runtime and compiler); the e2e run covers the check, a battle playtest, the run node, crafting and the save tools.
+- Not done: the economy simulator (on hold).
+
 ## Possible next steps
 - NIGHTFALL: the remaining art; human playtests to confirm the AI-tuned numbers.
 - Shadow Earth: card art prompts, a tutorial, human playtests of the 2.0 numbers.

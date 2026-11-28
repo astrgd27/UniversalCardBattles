@@ -1948,7 +1948,7 @@ export function compileBlueprint(bp0: Blueprint): ModuleDef {
   };
   const ai = { eval: aiEval(x), samples: 1, horizon: 'pass' };
   stubZones(rules, compiledCards);
-  const campaign = compileEconomy(bp, decks);
+  const campaign = compileEconomy(bp, decks, { unitZone: x.UZ[0] ?? 'field', life: x.life });
   return { manifest, rules, cards: compiledCards, decks, ai: bp.advanced?.ai ? { ...ai, ...bp.advanced.ai } : ai, ...(campaign ? { campaign } : {}) } as unknown as ModuleDef;
 }
 

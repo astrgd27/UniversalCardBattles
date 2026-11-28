@@ -1,9 +1,9 @@
 // Campaign screens: map, encounter (dialogue + deck choice), reward, shop (with pack reveal).
 import type { Campaign, Line, Reward } from '#campaign';
-import { balance, currenciesOf, hasEncounters, itemBlocked, mainCurrency, nodeState, ownedErrors, priceOf, type Profile } from '#campaign';
+import { balance, craftPrice, currenciesOf, hasEncounters, itemBlocked, mainCurrency, nodeState, ownedErrors, priceOf, runOf, type Profile } from '#campaign';
 import { assetUrl } from '../modules.ts';
 import { deckErrors } from '#engine';
-import { campaign, type UI } from '../main.ts';
+import { campaign, profileBackups, type UI } from '../main.ts';
 import { cardFace, cls, emblem, h, select, themeStyle, topnav } from './kit.ts';
 
 /** The wallet: every currency the campaign uses, with its icon. */
@@ -50,13 +50,17 @@ export function campaignScreen(ui: UI, A: any) {
       h('button', { onclick: () => A.editCampaignDeck(Object.keys(p.decks)[0] ?? null), 'data-camp': 'decks' }, '🂠 Your decks'),
       h('span', { class: 'muted' }, `${Object.values(p.collection).reduce((a, n) => a + n, 0)} cards collected`),
       h('button', { class: 'ghost danger', onclick: A.resetCampaign }, 'Reset progress')),
+    p.run && c.runs?.[p.run.id] && h('div', { class: 'run-banner', 'data-run-banner': p.run.id }, `🏁 ${c.runs[p.run.id].name}: battle ${p.run.i + 1} of ${c.runs[p.run.id].battles.length} with ${p.run.deck}`,
+      h('button', { class: 'cta small', onclick: () => A.openRun(p.run!.id) }, 'Continue the run')),
+    saveTools(A),
     c.chapters.map((ch) => h('section', { class: 'chapter' },
       h('h3', {}, ch.name),
       h('div', { class: 'path' }, ch.nodes.map((id, i) => {
-        const en = c.encounters[id];
+        const run = c.runs?.[id];
+        const en = c.encounters[id] ?? { name: run!.name, opponent: `${run!.battles.length} battles in a row`, portrait: run!.portrait ?? '🏁' };
         const st = nodeState(c, p, id);
         return [i > 0 && h('span', { class: cls('link-line', st !== 'locked' && 'lit'), 'aria-hidden': 'true' }),
-          h('button', { class: cls('node', st), disabled: st === 'locked', 'data-node': id, onclick: () => A.openEncounter(id) },
+          h('button', { class: cls('node', st, run && 'run'), disabled: st === 'locked', 'data-node': id, onclick: () => (run ? A.openRun(id) : A.openEncounter(id)) },
             h('span', { class: 'node-portrait' }, st === 'locked' ? '🔒' : en.portrait ?? '⚔'),
             h('span', { class: 'node-name' }, en.name),
             h('span', { class: 'muted' }, en.opponent),
@@ -71,6 +75,7 @@ function rewardChips(c: Campaign, r: Reward | undefined, m: any) {
     ...Object.entries(r.coins ?? {}).filter(([, n]) => n > 0).map(([id, n]) => h('span', { class: 'chip' }, `${coinName(c, id).icon} ${n} ${coinName(c, id).name}`)),
     ...(r.cards ?? []).map((x) => h('span', { class: 'chip' }, `🂠 ${m.card.get(x)?.name ?? x}`)),
     ...(r.packs ?? []).map((x) => h('span', { class: 'chip' }, `🎁 ${c.boosters?.[x]?.name ?? x}`)),
+    r.choose?.length ? h('span', { class: 'chip' }, `🃏 choose 1 of ${r.choose.length} cards`) : null,
   ];
 }
 
@@ -79,8 +84,11 @@ export function encounterScreen(ui: UI, A: any) {
   const c = campaign()!;
   const p = ui.profile!;
   const en = c.encounters[ui.encounter!];
-  const deck = p.decks[ui.campDeck];
-  const errs = deck ? [...deckErrors(m, deck), ...ownedErrors(p.collection, deck)] : ['Choose a deck'];
+  const rid = runOf(c, ui.encounter!);
+  const fixed = en.playerDeck ? `Borrowed deck: ${m.decks?.[en.playerDeck] ? en.playerDeck : en.playerDeck}` : rid && p.run?.id === rid ? `Run deck: ${p.run.deck}` : null;
+  const deckName = rid && p.run?.id === rid ? p.run.deck : ui.campDeck;
+  const deck = en.playerDeck ? ({ ...(m.decks ?? {}), ...(c.decks ?? {}) } as Record<string, any>)[en.playerDeck] : p.decks[deckName];
+  const errs = deck ? [...deckErrors(m, deck), ...(en.playerDeck ? [] : ownedErrors(p.collection, deck))] : ['Choose a deck'];
   const won = !!p.wins[ui.encounter!];
   return h('div', { class: 'screen encounter', style: themeStyle(m) },
     topnav([c.name, () => A.go('campaign')], en.name, money(c, p)),
@@ -90,12 +98,15 @@ export function encounterScreen(ui: UI, A: any) {
       h('div', { class: 'vs-mid' }, 'VS'),
       h('div', { class: 'vs-card' },
         h('div', { class: 'portrait big you' }, '★'), h('h2', {}, 'You'),
-        select(ui.campDeck, Object.keys(p.decks).map((d) => [d, d]), A.setCampDeck, 'Your deck', 'deck-select'),
-        h('button', { class: 'link', onclick: () => A.editCampaignDeck(ui.campDeck) }, 'Edit decks'),
+        fixed ? h('p', { class: 'deck-fixed' }, `🔒 ${fixed}`) : [select(ui.campDeck, Object.keys(p.decks).map((d) => [d, d]), A.setCampDeck, 'Your deck', 'deck-select'),
+          h('button', { class: 'link', onclick: () => A.editCampaignDeck(ui.campDeck) }, 'Edit decks')],
         errs.length > 0 && h('ul', { class: 'errs' }, errs.slice(0, 4).map((x) => h('li', {}, x))))),
     !Object.keys(p.decks).length && h('p', { class: 'center-row muted' }, 'You have no deck yet: claim a starter deck in the Shop.'),
     h('div', { class: 'stakes' }, h('strong', {}, won ? 'Replay reward: ' : 'Reward: '), rewardChips(c, won ? en.rewards?.repeat : en.rewards?.first, m),
       en.rewards?.loss && [h('strong', {}, ' · Even in defeat: '), rewardChips(c, en.rewards.loss, m)]),
+    en.bonus && !p.ledger.includes(`bonus:${ui.encounter}`) && h('div', { class: 'stakes bonus' }, h('strong', {}, '★ Bonus: '),
+      `win${en.bonus.turns ? ` within ${en.bonus.turns} turns` : ''}${en.bonus.turns && en.bonus.life ? ' and' : ''}${en.bonus.life ? ` with ${en.bonus.life}+ life` : ''} for `, rewardChips(c, en.bonus.reward, m)),
+    rid && h('p', { class: 'center-row muted' }, `🏁 ${c.runs![rid].name}: battle ${(p.run?.i ?? 0) + 1} of ${c.runs![rid].battles.length}. Lose and the run starts over.`),
     h('div', { class: 'center-row' }, h('button', { class: 'cta', disabled: errs.length > 0, onclick: A.playEncounter }, 'Fight!')));
 }
 
@@ -111,8 +122,53 @@ export function rewardScreen(ui: UI, A: any) {
     g && h('div', { class: 'loot' },
       Object.entries(g.coins ?? { [mainCurrency(c)]: g.currency }).filter(([, n]) => n > 0).map(([id, n]) => h('div', { class: 'loot-money', 'data-coin': id }, `+${n} ${coinName(c, id).icon} ${coinName(c, id).name}`)),
       cards.length > 0 && h('div', { class: 'grid reveal' }, cards.map((x, i) => h('div', { class: 'flip', style: `animation-delay:${i * 90}ms` }, cardFace(m, x, { size: 'md' }))))),
-    !r.won && !g && h('p', { class: 'muted' }, 'No rewards this time. Adjust your deck and try again.'),
-    h('div', { class: 'center-row' }, h('button', { class: 'cta', onclick: () => A.go('campaign') }, 'Back to the map')));
+    g && g.dupeCoins > 0 && h('p', { class: 'muted' }, `${g.dupes} extra cop${g.dupes === 1 ? 'y' : 'ies'} became +${g.dupeCoins} ${coinName(c, c.dupes?.currency).name}`),
+    r.bonus && h('div', { class: 'loot bonus' }, h('strong', {}, '★ Bonus objective complete!'), Object.entries(r.bonus.coins).filter(([, n]) => n > 0).map(([id, n]) => h('div', { class: 'loot-money' }, `+${n} ${coinName(c, id).icon} ${coinName(c, id).name}`))),
+    r.run && h('div', { class: cls('run-news', r.run.done && 'done', r.run.failed && 'failed'), 'data-run-news': r.run.failed ? 'failed' : r.run.done ? 'done' : 'next' },
+      r.run.done ? [h('strong', {}, `🏁 ${r.run.name} complete!`), r.run.granted && Object.entries(r.run.granted.coins).filter(([, n]) => n > 0).map(([id, n]) => h('div', { class: 'loot-money' }, `+${n} ${coinName(c, id).icon} ${coinName(c, id).name}`))]
+        : r.run.failed ? h('strong', {}, `🏁 ${r.run.name}: the run is over. Start again from the first battle.`)
+          : h('strong', {}, `🏁 ${r.run.name}: ${r.run.step} of ${r.run.total} won. Keep going!`)),
+    ui.profile?.choice && h('div', { class: 'reward-choice', 'data-choice': '1' }, h('h3', {}, 'Choose one card to keep'),
+      h('div', { class: 'grid' }, ui.profile.choice.options.map((x) => h('button', { class: 'choice-card', 'data-take': x, onclick: () => A.takeChoice(x) }, cardFace(m, x, { size: 'md' }))))),
+    !r.won && !g && !r.run?.failed && h('p', { class: 'muted' }, 'No rewards this time. Adjust your deck and try again.'),
+    h('div', { class: 'center-row' },
+      r.run && !r.run.done && !r.run.failed && h('button', { class: 'cta', 'data-act': 'run-next', disabled: !!ui.profile?.choice, onclick: () => A.openEncounter(c.runs![r.run!.id].battles[r.run!.step]) }, 'Next battle'),
+      h('button', { class: r.run && !r.run.done && !r.run.failed ? 'ghost' : 'cta', disabled: !!ui.profile?.choice, onclick: () => A.go('campaign') }, 'Back to the map')));
+}
+
+/** A battle run: its battles in order, the deck it locks, and its progress. */
+export function runScreen(ui: UI, A: any) {
+  const m = ui.mod!;
+  const c = campaign()!;
+  const p = ui.profile!;
+  const id = ui.encounter!;
+  const r = c.runs![id];
+  const live = p.run?.id === id ? p.run : null;
+  const deck = p.decks[ui.campDeck];
+  const errs = live ? [] : deck ? [...deckErrors(m, deck), ...ownedErrors(p.collection, deck)] : ['Choose a deck'];
+  return h('div', { class: 'screen encounter run', style: themeStyle(m) },
+    topnav([c.name, () => A.go('campaign')], r.name, money(c, p)),
+    ui.dialog && dialogue(ui, A, r.portrait ?? '🏁'),
+    h('p', { class: 'center-row muted' }, 'Win every battle in a row with the same deck. Lose once and the run starts over.'),
+    h('ol', { class: 'run-steps' }, r.battles.map((b, i) => { const en = c.encounters[b]; const state = live ? (i < live.i ? 'won' : i === live.i ? 'next' : 'ahead') : 'ahead';
+      return h('li', { class: state, 'data-step': b }, h('span', { class: 'node-portrait' }, en.portrait ?? '⚔'), h('strong', {}, en.name), h('span', { class: 'muted' }, ` vs ${en.opponent}`), state === 'won' ? ' ✓' : state === 'next' ? ' ← next' : ''); })),
+    h('div', { class: 'stakes' }, h('strong', {}, p.wins[id] ? 'Run reward again: ' : 'Run reward: '), rewardChips(c, p.wins[id] ? r.rewards?.repeat : r.rewards?.first, m)),
+    live ? h('div', { class: 'center-row' }, h('p', {}, `🔒 Deck: ${live.deck}`), h('button', { class: 'cta', 'data-act': 'run-continue', onclick: () => A.openEncounter(r.battles[live.i]) }, `Battle ${live.i + 1}: ${c.encounters[r.battles[live.i]].name}`),
+        h('button', { class: 'ghost danger', onclick: A.abandonRun }, 'Give up the run'))
+      : h('div', { class: 'center-row' }, select(ui.campDeck, Object.keys(p.decks).map((d) => [d, d]), A.setCampDeck, 'Your deck for the whole run', 'deck-select'),
+        errs.length > 0 && h('ul', { class: 'errs' }, errs.slice(0, 4).map((x) => h('li', {}, x))),
+        h('button', { class: 'cta', disabled: errs.length > 0 || (!!p.run && p.run.id !== id), 'data-act': 'run-start', onclick: A.startRun }, p.run && p.run.id !== id ? 'Finish or give up your other run first' : 'Start the run')));
+}
+
+/** Export, import and restore saved progress. */
+function saveTools(A: any) {
+  const baks = profileBackups();
+  return h('details', { class: 'save-tools' }, h('summary', {}, '💾 Saved progress'),
+    h('div', { class: 'camp-actions' },
+      h('button', { onclick: A.exportProfile, 'data-act': 'export-progress' }, '⬇ Export progress'),
+      h('label', { class: 'mk-file' }, '⬆ Import progress ', h('input', { type: 'file', accept: '.json,application/json', onchange: (e: Event) => { const el = e.target as HTMLInputElement; const f = el.files?.[0]; if (f) A.importProfile(f); el.value = ''; } })),
+      baks.length > 1 && h('label', { class: 'fld' }, h('span', {}, 'Restore a backup'), h('select', { onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; if (v) A.restoreBackup(Number(v)); } },
+        [['', 'choose…'], ...baks.slice(1).map((b, i) => [String(i + 1), new Date(b.at).toLocaleString()])].map(([v, l]) => h('option', { value: v }, l))))));
 }
 
 export function shopScreen(ui: UI, A: any) {
@@ -125,6 +181,9 @@ export function shopScreen(ui: UI, A: any) {
   return h('div', { class: 'screen shop', style: themeStyle(m) },
     topnav([m.manifest.displayName, () => A.go('home')], 'Shop', money(c, p)),
     !hasEncounters(c) && h('div', { class: 'camp-actions' }, h('button', { onclick: () => A.editCampaignDeck(Object.keys(p.decks)[0] ?? null), 'data-camp': 'decks' }, '🂠 Your decks')),
+    saveTools(A),
+    c.craft && h('div', { class: 'seg shop-tabs', role: 'tablist' }, (['buy', 'craft'] as const).map((t) => h('button', { class: cls((ui.shopTab ?? 'buy') === t && 'on'), role: 'tab', 'data-tab': t, onclick: () => A.setShopTab(t) }, t === 'buy' ? 'Buy' : 'Craft cards'))),
+    c.craft && ui.shopTab === 'craft' ? craftTab(ui, A, c, p) :
     h('div', { class: 'shop-grid' }, (c.shop ?? []).map((it) => {
       const left = it.stock === undefined ? null : it.stock - (p.bought[it.id] ?? 0);
       const why = itemBlocked(c, p, it);
@@ -138,10 +197,16 @@ export function shopScreen(ui: UI, A: any) {
         art ? h('img', { class: 'item-art', src: art, alt: it.name })
           : it.booster ? h('div', { class: 'pack' }, h('span', { class: 'pack-emblem' }, emblem(m)), h('span', {}, it.name),
             h('span', { class: 'muted' }, `${c.boosters![it.booster].slots.reduce((a, s) => a + s.count, 0)} cards`))
+          : it.bundle ? h('div', { class: 'pack bundle' }, h('span', { class: 'pack-emblem' }, '🎁'), h('span', {}, it.name))
             : lead ? cardFace(m, lead, { size: 'md' }) : cardFace(m, it.card!, { size: 'md' }),
         h('strong', {}, it.name),
         it.text && h('p', { class: 'muted item-text' }, it.text),
         deck && h('div', { class: 'muted' }, `${n}-card ready-to-play deck`),
+        it.booster && h('details', { class: 'odds' }, h('summary', {}, 'What can be inside'), h('ul', {}, c.boosters![it.booster].slots.map((s) => h('li', {}, `${s.count} × from ${s.pool.length} card${s.pool.length === 1 ? '' : 's'}${(() => { const r = [...new Set(s.pool.map((x) => c.rarity?.[x] ?? 'common'))]; return r.length === 1 ? ` (${r[0]})` : ''; })()}`)),
+          c.boosters![it.booster].pity && h('li', {}, `A ${c.boosters![it.booster].pity!.rarity} card at least every ${c.boosters![it.booster].pity!.every} packs`))),
+        it.bundle && h('ul', { class: 'muted bundle-list' }, [...(it.bundle.packs ?? []).reduce((mm, x) => mm.set(x, (mm.get(x) ?? 0) + 1), new Map<string, number>())].map(([x, k]) => h('li', {}, `${k} × ${c.boosters?.[x]?.name ?? x}`)),
+          Object.entries(it.bundle.coins ?? {}).map(([id, k]) => h('li', {}, `${coinName(c, id).icon} ${k} ${coinName(c, id).name}`)), (it.bundle.cards ?? []).map((x) => h('li', {}, `🂠 ${m.card.get(x)?.name ?? x}`))),
+        it.priceStep ? h('div', { class: 'muted' }, `Price rises by ${it.priceStep} each time`) : null,
         h('div', { class: 'price' }, (() => { const pr = priceOf(it, p); const cn = coinName(c, it.currency);
           return [pr !== it.price && h('s', { class: 'muted' }, `${cn.icon} ${it.price}`), ' ', pr === 0 ? 'Free' : `${cn.icon} ${pr}`, pr !== it.price && h('span', { class: 'promo-note' }, ' first one')]; })()),
         left !== null && it.price > 0 && h('div', { class: 'muted' }, left > 0 ? `${left} left` : 'Sold out'),
@@ -152,4 +217,16 @@ export function shopScreen(ui: UI, A: any) {
       h('div', { class: 'panel-pop wide' }, h('h2', {}, 'You got'),
         h('div', { class: 'grid reveal' }, ui.reveal.map((x, i) => h('div', { class: 'flip', style: `animation-delay:${i * 120}ms` }, cardFace(m, x, { size: 'md' })))),
         h('button', { class: 'cta', onclick: A.closeReveal }, 'Collect'))));
+}
+
+/** Crafting: make a copy of any collectible card for its price (by rarity). */
+function craftTab(ui: UI, A: any, c: Campaign, p: Profile) {
+  const m = ui.mod!;
+  const q = (ui.craftQ ?? '').toLowerCase();
+  const cards = m.cards.filter((k: any) => !['token', 'leader'].includes(k.role) && craftPrice(c, k.id) !== null && (!q || k.name.toLowerCase().includes(q))).slice(0, 60);
+  const cn = coinName(c, c.craft!.currency);
+  return h('div', { class: 'craft' }, h('input', { type: 'search', placeholder: 'Find a card…', value: ui.craftQ ?? '', 'aria-label': 'Find a card', oninput: (e: Event) => A.setCraftQ((e.target as HTMLInputElement).value) }),
+    h('div', { class: 'shop-grid' }, cards.map((k: any) => { const price = craftPrice(c, k.id)!; const own = p.collection[k.id] ?? 0; const full = !!c.dupes && own >= c.dupes.max;
+      return h('div', { class: 'shop-item', 'data-craft': k.id }, cardFace(m, k.id, { size: 'md' }), h('div', { class: 'muted' }, `You own ${own}`), h('div', { class: 'price' }, `${cn.icon} ${price}`),
+        h('button', { class: 'cta small', disabled: full || balance(c, p, c.craft!.currency) < price, onclick: () => A.craftCard(k.id) }, full ? 'At the limit' : 'Craft')); })));
 }

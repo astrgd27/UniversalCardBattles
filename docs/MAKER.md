@@ -610,7 +610,35 @@ Two optional stations; a game can have either, both or neither (`bp.economy`, co
     - a tier, and **locks** behind other battles;
     - **rewards in each currency** for the first win, each replay win and a loss, plus packs on the first win;
     - dialogue **before**, **after a win** and **after a loss**.
-- **✨ Fill in an example** sets up two currencies, free starter picks, a booster (first one free), a gem pack, a deck locked behind the final battle, and three tiered battles from Easy to Hard.
+- **More for battles:**
+  - **Branching:** unlocked by *any one* of several wins, or *closes for good* once another battle is won (pick a path).
+  - **Borrowed deck:** the player must use a given deck, owned or not.
+  - **Card rewards** and **choose one of these cards** on the first win.
+  - **Bonus objective:** win within N turns and/or with N+ life, paid once.
+  - **Twists at the start:** extra life or a handicap, extra cards, a unit already in play for either side.
+  - **Boss phase:** at N life or from turn N, the opponent speaks, can summon a card and fights harder.
+  - **▶ Playtest this battle** plays it straight from the Workshop with every deck and card available. Its dialogue, twists, AI and after-battle lines are all real, and nothing is saved.
+- **Battle runs:** a series of battles won in a row with one locked deck; a loss starts the run over. Run battles are only reached through the run, which has its own locks, rewards (first and later) and before / win / lose lines.
+- **More for the shop:**
+  - single cards;
+  - **bundles** (packs, currency and cards in one);
+  - **prices that rise** with each purchase;
+  - a **pity timer** per pack (a card of at least a rarity every N packs);
+  - **duplicate protection** (copies beyond a limit become currency, by rarity);
+  - **crafting** (any card for a price by rarity, on a Craft tab in the shop);
+  - pack contents listed on each pack ("What can be inside").
+- **Can players get stuck?** (Campaign station, and in lint): the stuck-player check (`economyIssues`) flags:
+  - battles that can never unlock (locks in a circle, contradictions, prerequisites that never open);
+  - items locked behind such battles;
+  - items nobody can ever afford, when the price beats every one-time reward and nothing pays that currency again (replays, losses, bundles and duplicates count as repeat income);
+  - currencies nothing pays out.
+- **Saved progress:** export and import a save file, and restore one of the last five automatic backups. Storage is IndexedDB, with persistent storage requested.
+- **✨ Fill in an example** sets up:
+  - two currencies and free starter picks;
+  - a booster (first one free, with a pity timer), a rising-price bundle, a gem pack and crafting in gems;
+  - a deck locked behind the final battle;
+  - tiered battles from Easy to Hard, with a bonus objective, a twist and a boss phase;
+  - a two-battle Gauntlet run.
 - **Checks:**
   - lint flags: more than 5 currencies, no way to get a first deck, items selling missing decks or packs, missing currencies, battles with a missing deck, and gates on battles that don't exist;
   - the compiled data also goes through the campaign validator;

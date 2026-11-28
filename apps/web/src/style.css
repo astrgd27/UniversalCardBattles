@@ -987,3 +987,20 @@ svg.sel-arrows { color: var(--accent2); }
 .chip.ai-level.planner { border-color: var(--bad, #e5484d); }
 .mk-battle > summary { cursor: pointer; font-weight: 600; }
 .mk-enable { font-weight: 700; }
+/* runs, choices, odds, crafting, save tools */
+.run-banner { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 8px auto; padding: 8px 14px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 18%, var(--panel-solid)); max-width: 720px; }
+.node.run { border-style: dashed; }
+.run-steps { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 0; }
+.run-steps li { padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-solid); }
+.run-steps li.won { opacity: .65; } .run-steps li.next { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent); }
+.run-news { margin: 10px auto; padding: 10px 14px; border-radius: 12px; max-width: 560px; text-align: center; background: var(--panel-solid); border: 1px solid var(--line); }
+.run-news.failed { border-color: var(--bad, #e5484d); } .run-news.done { border-color: var(--accent); }
+.reward-choice { text-align: center; } .choice-card { background: none; border: 2px solid transparent; border-radius: 12px; padding: 4px; cursor: pointer; } .choice-card:hover { border-color: var(--accent); }
+.stakes.bonus { color: var(--accent); }
+.deck-fixed { font-weight: 600; }
+.odds summary { cursor: pointer; font-size: 12px; } .odds ul, .bundle-list { margin: 4px 0; padding-left: 16px; font-size: 12px; }
+.shop-tabs { display: flex; gap: 6px; justify-content: center; margin: 8px 0; }
+.craft input[type=search] { display: block; margin: 8px auto; max-width: 320px; width: 100%; }
+.save-tools { max-width: 720px; margin: 6px auto; } .save-tools summary { cursor: pointer; }
+.mk-econ-check { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; } .mk-econ-check li.bug { color: var(--bad, #e5484d); }
+.mk-run-list { margin: 4px 0; padding-left: 20px; }

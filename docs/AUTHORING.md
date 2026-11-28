@@ -50,6 +50,16 @@ Rules of thumb:
     - `badge`.
   - `encounters` may be empty for a shop-only module; the menu then shows only the Shop.
   - Encounter AI `kind` can be `random`, `heuristic` or `planner`.
+  - Encounters also take `requiresAny`, `excludes`, `playerDeck` (a borrowed deck) and `bonus: {turns?, life?, reward}`. Rewards take `choose` (pick one card).
+  - `runs: {id: {name, battles, requires?, requiresAny?, excludes?, rewards?: {first?, repeat?}, intro?, outro?, defeat?}}`: battles in order with one deck, where a loss starts the run over. Chapter nodes may name runs.
+  - Shop items take `bundle: {packs?, coins?, cards?}` and `priceStep`.
+  - Boosters take `pity: {every, rarity}`.
+  - Campaign-wide options:
+    - `rarity: {cardId: rarity}`;
+    - `dupes: {max, currency, value: {rarity: n}}`;
+    - `craft: {currency, cost: {rarity: n}}`.
+
+    Use `"*"` as a rarity for "any".
 - An encounter can carry a `scenario`: extra setup, game vars and `once` triggers. Triggers can `emit` dialogue, `create` tokens, change a boss phase var, or end the game.
 - Rewards are granted exactly once per attempt.
 - See `docs/DSL.md` (Scenarios, Campaigns) and the Spark Duel campaign.
