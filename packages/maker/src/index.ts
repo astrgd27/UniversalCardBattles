@@ -2,7 +2,7 @@
 import type { Mod } from '#engine';
 import { compileModule, deckErrors, validateModule } from '#engine';
 import { validateCampaign } from '#campaign';
-import { campaignOn, economyIssues, shopOn } from './economy.ts';
+import { campaignOn, economyIssues, shopOn, slotPool } from './economy.ts';
 import type { Blueprint, Cond } from './blueprint.ts';
 import { UNIT_ROLES, compileBlueprint, context } from './compile.ts';
 
@@ -66,6 +66,7 @@ export function lint(bp: Blueprint): Problem[] {
     if (curIds.size !== eco.currencies.length) bug('Two currencies share an id.', 'shop');
     const freeDeck = shopOn(bp) && eco.shop!.items.some((i) => i.kind === 'deck' && Math.min(i.price, i.firstPrice ?? i.price) <= (eco.currencies.find((c) => c.id === (i.currency ?? eco.currencies[0]?.id))?.start ?? 0) && !i.requires?.length && deckIds.has(i.ref));
     if (!eco.starterDecks.some((d) => deckIds.has(d)) && !freeDeck) bug('Players need a deck to start: give them a starter deck, or put a free deck (or a free "choose one" starter) in the shop.', shopOn(bp) ? 'shop' : 'campaign');
+    if (shopOn(bp)) for (const b of eco.shop!.boosters) b.slots.forEach((sl, si) => { if (sl.count > 0 && !slotPool(bp, sl).length) tip(`Pack "${b.name}", slot ${si + 1} can give no cards and is skipped: loosen its filters, set card rarities, or pick some cards.`, 'shop'); });
     if (shopOn(bp)) for (const i of eco.shop!.items) {
       if (i.kind === 'deck' && !deckIds.has(i.ref)) bug(`Shop item "${i.name}" sells a deck that doesn't exist.`, 'shop');
       if (i.kind === 'booster' && !eco.shop!.boosters.some((b) => b.id === i.ref)) bug(`Shop item "${i.name}" sells a booster that doesn't exist.`, 'shop');
@@ -138,4 +139,4 @@ export { answerFeatures } from './wizard.ts';
 export { USAGE } from './usage.ts';
 export { balanceReport, cardValue, effectValue, abilityValue, setCardCost } from './balance.ts';
 export type { BalanceNote, PlayStat } from './balance.ts';
-export { compileEconomy, starterEconomy, slotPool, shopOn, campaignOn, economyIssues } from './economy.ts';
+export { compileEconomy, starterEconomy, slotPool, slotOdds, setsOf, rarityFromCost, shopOn, campaignOn, economyIssues } from './economy.ts';

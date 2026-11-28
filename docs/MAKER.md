@@ -590,7 +590,11 @@ Two optional stations; a game can have either, both or neither (`bp.economy`, co
   - **currencies**, up to 5; the first is the main one, and each has a name, an icon and a starting amount;
   - **decks every player starts with** (leave it empty to make players pick a free starter in the shop).
 - **Shop:** a Shop on the game menu.
-  - **Booster packs:** slots of N random cards drawn by rarity, type and/or color (cards get a *rarity*; *Set rarities from cost* fills them in).
+  - **Booster packs:** slots of N random cards. Each slot draws either:
+    - from **cards matching filters**: rarity, type, color and **set**. Cards get a *rarity* and a *set* (expansion) tag; *Set rarities from cost* fills in rarities.
+    - from **cards I pick**: a hand-picked list.
+
+    **Likelihoods** give each card in a slot a weight (1 = normal, 0 = never) and show its chance per card drawn. A slot that can give no cards gets a warning and is skipped; the example sets rarities from cost when every card is still common.
   - **Items:** a pack or a deck, with:
     - a price in any currency;
     - how often it can be bought (once, N times, any number of times);

@@ -206,7 +206,8 @@ export interface Move {
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'mythic';
 export interface CurrencyBP { id: string; name: string; icon?: string; start: number }
 /** A booster pack: slots, each drawing `count` random cards from a pool (by rarity, type and/or color, or a card list). */
-export interface BoosterBP { id: string; name: string; slots: { count: number; rarity?: Rarity; type?: string; color?: string; cards?: string[] }[]; pity?: { every: number; rarity: Rarity } } // pity: at least one card of this rarity (or better) every N packs
+export interface BoosterSlotBP { count: number; rarity?: Rarity; type?: string; color?: string; set?: string; cards?: string[]; weights?: Record<string, number> } // cards: a hand-picked pool (filters are then ignored); weights: how likely each card is (default 1, 0 = never)
+export interface BoosterBP { id: string; name: string; slots: BoosterSlotBP[]; pity?: { every: number; rarity: Rarity } } // pity: at least one card of this rarity (or better) every N packs
 /** Something for sale. repeat: 'once' (one copy), 'forever' (no limit) or a number (that many). group: items sharing a group
  *  are a "choose one" set (e.g. pick a free starter). requires: campaign wins needed before it is for sale. */
 export interface ShopItemBP { id: string; name: string; kind: 'booster' | 'deck' | 'card' | 'bundle'; ref: string; price: number; currency?: string; repeat: 'once' | 'forever' | number;
@@ -238,6 +239,7 @@ export interface Economy {
 export interface CardBP {
   id: string; name: string; type: string;
   rarity?: Rarity; // for booster packs (default common)
+  set?: string; // the set (expansion) it belongs to; booster slots can draw from one set
   xCost?: boolean; // X cost: as you play it, choose X and pay X more (amounts can use X = the chosen X)
   tag?: string; // a stable handle for cards a mechanic added ("heat:cool-down"), so its options still find them after renames
   cost?: number | Record<string, number>;

@@ -214,3 +214,32 @@ test('Workshop economy: twists, boss phases, runs, cards and bundles compile; th
   assert.match(iss, /Nobody can ever afford "Gem Hoard"/);
   assert.equal(economyIssues(bp).filter((q) => q.level === 'bug').length, 0, 'the example has no dead ends');
 });
+
+test('boosters: slots by set, hand-picked cards and per-card weights compile and draw as configured', async () => {
+  const { slotPool, slotOdds, setsOf } = await import('#maker');
+  const { openBooster } = await import('#campaign');
+  const { seedRng } = await import('#engine');
+  const { bp, mod, c } = game((b) => {
+    const units = b.cards.filter((k) => b.types.find((t) => t.id === k.type)?.role === 'unit');
+    units[0].set = 'Base'; units[1].set = 'Base'; units[2].set = 'Expansion';
+    b.economy!.shop!.boosters.push(
+      { id: 'base', name: 'Base Pack', slots: [{ count: 3, set: 'Base' }] },
+      { id: 'hand', name: 'Hand-picked', slots: [{ count: 50, cards: [units[0].id, units[1].id, units[2].id], weights: { [units[0].id]: 8, [units[2].id]: 0 } }] });
+    b.economy!.shop!.items.push({ id: 'b1', name: 'Base Pack', kind: 'booster', ref: 'base', price: 10, repeat: 'forever' }, { id: 'b2', name: 'Hand-picked', kind: 'booster', ref: 'hand', price: 10, repeat: 'forever' });
+  });
+  const units = bp.cards.filter((k) => bp.types.find((t) => t.id === k.type)?.role === 'unit');
+  assert.deepEqual(setsOf(bp), ['Base', 'Expansion']);
+  assert.deepEqual(slotPool(bp, { count: 1, set: 'Base' }).sort(), [units[0].id, units[1].id].sort());
+  const hand = bp.economy!.shop!.boosters.find((b) => b.id === 'hand')!.slots[0];
+  assert.deepEqual(slotPool(bp, hand).sort(), [units[0].id, units[1].id].sort(), 'weight 0 means never');
+  assert.ok(Math.abs(slotOdds(bp, hand).find((o) => o.id === units[0].id)!.p - 8 / 9) < 1e-9);
+  assert.deepEqual(validateCampaign(mod, c), []);
+  assert.deepEqual(c.boosters!.hand.slots[0].weights, { [units[0].id]: 8 });
+  const drawn = openBooster(c, 'hand', seedRng(5));
+  const heavy = drawn.filter((x) => x === units[0].id).length;
+  assert.ok(!drawn.includes(units[2].id) && heavy > 30, `weights steer the draws (${heavy}/50)`);
+  // an empty slot is a build bug
+  const bad = structuredClone(bp);
+  bad.economy!.shop!.boosters.push({ id: 'none', name: 'Empty', slots: [{ count: 2, set: 'Nope' }] });
+  assert.ok(build(bad).problems.some((p) => /can give no cards/.test(p.text)));
+});

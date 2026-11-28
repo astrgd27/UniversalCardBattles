@@ -1,6 +1,6 @@
 // Shop and campaign: compiles the blueprint's economy (currencies, boosters, shop items, campaign encounters) into the
 // module's campaign data (see packages/campaign). Both parts are optional; a game with neither gets no campaign at all.
-import type { Blueprint, CardBP, EncounterBP, Rarity } from './blueprint.ts';
+import type { BoosterSlotBP, Blueprint, CardBP, EncounterBP } from './blueprint.ts';
 
 const NON_COLLECTIBLE = ['token', 'leader', 'resource'];
 const roleOf = (bp: Blueprint, c: CardBP) => bp.types.find((t) => t.id === c.type)?.role ?? 'unit';
@@ -8,10 +8,20 @@ export const shopOn = (bp: Blueprint) => !!bp.economy?.shop?.enabled;
 export const campaignOn = (bp: Blueprint) => !!bp.economy?.campaign?.enabled;
 
 /** The cards a booster slot can give (collectible cards matching its rarity, type and color, or its card list). */
-export function slotPool(bp: Blueprint, s: { rarity?: Rarity; type?: string; color?: string; cards?: string[] }): string[] {
-  if (s.cards?.length) return s.cards.filter((id) => bp.cards.some((c) => c.id === id));
-  return bp.cards.filter((c) => !NON_COLLECTIBLE.includes(roleOf(bp, c)) && (!s.rarity || (c.rarity ?? 'common') === s.rarity) && (!s.type || c.type === s.type) && (!s.color || c.color === s.color)).map((c) => c.id);
+export function slotPool(bp: Blueprint, s: BoosterSlotBP): string[] {
+  const pool = s.cards?.length ? [...new Set(s.cards)].filter((id) => bp.cards.some((c) => c.id === id))
+    : bp.cards.filter((c) => !NON_COLLECTIBLE.includes(roleOf(bp, c)) && (!s.rarity || (c.rarity ?? 'common') === s.rarity) && (!s.type || c.type === s.type) && (!s.color || c.color === s.color)
+      && (!s.set || c.set === s.set)).map((c) => c.id);
+  return pool.filter((id) => (s.weights?.[id] ?? 1) > 0); // weight 0 = never
 }
+/** The chance (0-1) of each card on one draw of a slot. */
+export function slotOdds(bp: Blueprint, s: BoosterSlotBP): { id: string; p: number }[] {
+  const pool = slotPool(bp, s);
+  const total = pool.reduce((a, id) => a + (s.weights?.[id] ?? 1), 0);
+  return pool.map((id) => ({ id, p: total ? (s.weights?.[id] ?? 1) / total : 0 }));
+}
+/** The sets cards are tagged with. */
+export const setsOf = (bp: Blueprint) => [...new Set(bp.cards.map((c) => c.set).filter((x): x is string => !!x))].sort();
 
 /** What the economy compiler needs from the game: its unit zone (for starting units) and whether it uses a life total. */
 export interface EconomyEnv { unitZone: string; life: boolean }
@@ -57,7 +67,8 @@ export function compileEconomy(bp: Blueprint, decks: Record<string, unknown>, en
   const bundlePacks = shopOn(bp) ? eco.shop!.items.filter((i) => i.kind === 'bundle').flatMap((i) => i.bundle?.packs ?? []) : [];
   const usedPacks = new Set([...encs.flatMap((e) => e.packs ?? []), ...bundlePacks, ...(shopOn(bp) ? eco.shop!.items.filter((i) => i.kind === 'booster').map((i) => i.ref) : [])]);
   const boosters = Object.fromEntries((eco.shop?.boosters ?? []).filter((b) => usedPacks.has(b.id)).map((b) => [b.id, { name: b.name,
-    slots: b.slots.map((s) => ({ count: s.count, pool: slotPool(bp, s) })).filter((s) => s.count > 0 && s.pool.length), ...((b.pity?.every ?? 0) >= 1 ? { pity: { every: b.pity!.every, rarity: b.pity!.rarity ?? 'rare' } } : {}) }]).filter(([, b]) => (b as any).slots.length));
+    slots: b.slots.map((s) => { const pool = slotPool(bp, s); const w = Object.fromEntries(pool.filter((id) => (s.weights?.[id] ?? 1) !== 1).map((id) => [id, s.weights![id]]));
+      return { count: s.count, pool, ...(Object.keys(w).length ? { weights: w } : {}) }; }).filter((s) => s.count > 0 && s.pool.length), ...((b.pity?.every ?? 0) >= 1 ? { pity: { every: b.pity!.every, rarity: b.pity!.rarity ?? 'rare' } } : {}) }]).filter(([, b]) => (b as any).slots.length));
   const reward = (r: Coins, extra: { packs?: string[]; cards?: string[]; choose?: string[] } = {}) => {
     const out: Record<string, unknown> = {};
     if (r?.[main]) out.currency = r[main];
@@ -155,8 +166,17 @@ export function economyIssues(bp: Blueprint): { level: 'bug' | 'tip'; text: stri
   return out;
 }
 
+/** Gives every collectible card a rarity from its cost: the dearest few mythic, then rare, uncommon and common. */
+export function rarityFromCost(bp: Blueprint) {
+  const cs = bp.cards.filter((c) => !NON_COLLECTIBLE.includes(roleOf(bp, c)));
+  const cost = (c: CardBP) => (typeof c.cost === 'number' ? c.cost : Object.values(c.cost ?? {}).reduce((x, y) => x + y, 0));
+  const costs = cs.map(cost).sort((x, y) => x - y);
+  const q = (f: number) => costs[Math.floor((costs.length - 1) * f)] ?? 0;
+  for (const c of cs) { const n = cost(c); c.rarity = n >= q(0.95) && n > q(0.75) ? 'mythic' : n >= q(0.75) ? 'rare' : n >= q(0.45) ? 'uncommon' : 'common'; }
+}
 /** A ready-made economy: one currency, a free "choose your starter" from the game's decks, a booster pack and three battles. */
 export function starterEconomy(bp: Blueprint): NonNullable<Blueprint['economy']> {
+  if (!bp.cards.some((c) => c.rarity && c.rarity !== 'common')) rarityFromCost(bp); // the example's packs need some rare cards
   const decks = bp.decks.map((d) => d.id);
   const foe = (i: number) => decks[(i + 1) % Math.max(1, decks.length)] ?? decks[0] ?? '';
   return {

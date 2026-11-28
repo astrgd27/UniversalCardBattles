@@ -2,7 +2,7 @@
 // previews, the ability builder, playtests, the AI lab, publishing and the Script Lab). Everything edits a blueprint.
 import type { Mod } from '#engine';
 import {
-  type Ability, type Blueprint, type CardBP, type Cond, type Effect, type TargetPick, pickText, USAGE, balanceReport, setCardCost, shopOn, campaignOn, slotPool, starterEconomy, economyIssues, type EffectKind, type Phase, type Role, type TargetKind, type When,
+  type Ability, type Blueprint, type CardBP, type Cond, type Effect, type TargetPick, pickText, USAGE, balanceReport, setCardCost, shopOn, campaignOn, slotPool, slotOdds, setsOf, rarityFromCost, starterEconomy, economyIssues, type BoosterSlotBP, type EffectKind, type Phase, type Role, type TargetKind, type When,
   KEYWORD_RULES, RECIPES, ROLES, setRecipeOpt, featuresOf, fitIssues, COND_OP, EVENT_TEXT, UNIT_ROLES, cardText, costLabel, effectText, rulebook, slug,
   type RecipeOpt, type LibraryScript, STARTER_SCRIPTS, type WizAnswers, type WizStep, WIZARD, optionsFor, wizardBuild,
 } from '#maker';
@@ -988,7 +988,9 @@ function cardEditor(bp: Blueprint, A: any, mk: MakerUI, ci: number, c: CardBP, m
         bp.combat.mode === 'duel' && UNIT_ROLES.includes(role) && bp.colors.length > 0 && sel(bp, A, [...cp, 'resist'], [['', 'no resistance'], ...bp.colors.map((k) => [k.id, k.name] as [string, string])], { label: 'Resists', map: (v) => v || undefined }),
         role === 'resource' && row(num(bp, A, [...cp, 'provides'], { label: 'Counts as N energy', min: 1, max: 4 }), chk(bp, A, [...cp, 'rainbow'], 'Counts as every color'),
           bp.colors.length > 1 && sel(bp, A, [...cp, 'color2'], [['', 'single color'], ...bp.colors.map((k) => [k.id, k.name] as [string, string])], { label: 'Also makes (dual)', map: (v) => v || undefined })),
-        shopOn(bp) && !['token', 'leader'].includes(role) && row(sel(bp, A, [...cp, 'rarity'], RARITIES, { label: 'Rarity (booster packs)' })),
+        shopOn(bp) && !['token', 'leader'].includes(role) && row(sel(bp, A, [...cp, 'rarity'], RARITIES, { label: 'Rarity (booster packs)' }),
+          h('label', { class: 'fld' }, h('span', {}, 'Set'), h('input', { type: 'text', list: 'mk-sets', value: c.set ?? '', placeholder: 'e.g. Base Set', 'aria-label': 'Set',
+            onchange: (e: Event) => A.mkSet([...cp, 'set'], (e.target as HTMLInputElement).value.trim() || undefined) }), h('datalist', { id: 'mk-sets' }, setsOf(bp).map((x) => h('option', { value: x }))))),
         ['ramp', 'cards', 'anycard', 'deck'].includes(bp.resource.mode) && row(!['resource', 'token'].includes(role) && num(bp, A, [...cp, 'kicker'], { label: 'Kicker (extra cost, 0 = none)', min: 0, max: 10 }),
           !['resource', 'token'].includes(role) && chk(bp, A, [...cp, 'xCost'], 'X cost (choose X and pay X more)'),
           ['unit', 'evolution'].includes(role) && num(bp, A, [...cp, 'shift'], { label: 'Shift cost (onto a same-named unit; 0 = none)', min: 0, max: 15 }),
@@ -1162,19 +1164,23 @@ function shopView(bp: Blueprint, A: any) {
   const rarityCount = Object.fromEntries(RARITIES.map(([r]) => [r, bp.cards.filter((c) => (c.rarity ?? 'common') === r).length]));
   return [head, ...economyBasics(bp, A),
     panel('Booster packs', hint(`Each slot gives that many random cards from a pool. Your cards: ${RARITIES.map(([r, n]) => `${rarityCount[r]} ${n.toLowerCase()}`).join(', ')} (set rarity on each card, or use the button).`),
-      row(h('button', { class: 'ghost', onclick: () => A.mkEdit((b: Blueprint) => { const cs = b.cards.filter((c) => !['token', 'leader', 'resource'].includes(b.types.find((t) => t.id === c.type)?.role ?? ''));
-        const costs = cs.map((c) => (typeof c.cost === 'number' ? c.cost : Object.values(c.cost ?? {}).reduce((x, y) => x + y, 0))).sort((x, y) => x - y);
-        const q = (f: number) => costs[Math.floor((costs.length - 1) * f)] ?? 0;
-        for (const c of cs) { const n = typeof c.cost === 'number' ? c.cost : Object.values(c.cost ?? {}).reduce((x, y) => x + y, 0); c.rarity = n >= q(0.95) && n > q(0.75) ? 'mythic' : n >= q(0.75) ? 'rare' : n >= q(0.45) ? 'uncommon' : 'common'; } }) }, 'Set rarities from cost')),
+      row(h('button', { class: 'ghost', onclick: () => A.mkEdit((b: Blueprint) => rarityFromCost(b)) }, 'Set rarities from cost')),
       shop.boosters.map((b, bi) => { const bpth: Path = ['economy', 'shop', 'boosters', bi]; return h('div', { class: 'mk-sub' },
         row(txt(bp, A, [...bpth, 'name'], { label: 'Pack name' }), h('span', { class: 'muted' }, `id: ${b.id} · ${b.slots.reduce((x, s) => x + s.count, 0)} cards`),
           h('button', { class: 'x', onclick: () => A.mkEdit((x: Blueprint) => { x.economy!.shop!.boosters.splice(bi, 1); }), 'aria-label': 'Remove pack' }, '🗑')),
-        b.slots.map((sl, si) => row(num(bp, A, [...bpth, 'slots', si, 'count'], { label: 'Cards', min: 0, max: 30 }),
-          sel(bp, A, [...bpth, 'slots', si, 'rarity'], [['', 'any rarity'], ...RARITIES], { label: 'Rarity', map: (v) => v || undefined }),
-          sel(bp, A, [...bpth, 'slots', si, 'type'], typeOpts, { label: 'Type', map: (v) => v || undefined }),
-          bp.colors.length > 0 && sel(bp, A, [...bpth, 'slots', si, 'color'], colorOpts, { label: 'Color', map: (v) => v || undefined }),
-          h('span', { class: 'muted' }, `${slotPool(bp, sl).length} cards can appear`),
-          h('button', { class: 'x', onclick: () => A.mkEdit((x: Blueprint) => { x.economy!.shop!.boosters[bi].slots.splice(si, 1); }), 'aria-label': 'Remove slot' }, '🗑'))),
+        b.slots.map((sl, si) => { const sp: Path = [...bpth, 'slots', si]; const byHand = sl.cards !== undefined; return h('div', { class: 'mk-slot', 'data-slot': `${b.id}:${si}` },
+          row(num(bp, A, [...sp, 'count'], { label: 'Cards', min: 0, max: 30 }),
+            h('label', { class: 'fld' }, h('span', {}, 'Drawn from'), h('select', { 'aria-label': 'Drawn from', 'data-act': 'mk-slot-mode', onchange: (e: Event) => A.mkEdit((x: Blueprint) => {
+              const t = x.economy!.shop!.boosters[bi].slots[si]; if ((e.target as HTMLSelectElement).value === 'hand') { t.cards = slotPool(x, t); delete t.rarity; delete t.type; delete t.color; delete t.set; } else delete t.cards; }) },
+              [['filter', 'cards matching filters'], ['hand', 'cards I pick']].map(([v, l]) => h('option', { value: v, selected: (byHand ? 'hand' : 'filter') === v }, l)))),
+            !byHand && sel(bp, A, [...sp, 'rarity'], [['', 'any rarity'], ...RARITIES], { label: 'Rarity', map: (v) => v || undefined }),
+            !byHand && sel(bp, A, [...sp, 'type'], typeOpts, { label: 'Type', map: (v) => v || undefined }),
+            !byHand && bp.colors.length > 0 && sel(bp, A, [...sp, 'color'], colorOpts, { label: 'Color', map: (v) => v || undefined }),
+            !byHand && setsOf(bp).length > 0 && sel(bp, A, [...sp, 'set'], [['', 'any set'], ...setsOf(bp).map((x) => [x, x] as [string, string])], { label: 'Set', map: (v) => v || undefined }),
+            h('span', { class: 'muted' }, `${slotPool(bp, sl).length} cards can appear`),
+            h('button', { class: 'x', onclick: () => A.mkEdit((x: Blueprint) => { x.economy!.shop!.boosters[bi].slots.splice(si, 1); }), 'aria-label': 'Remove slot' }, '🗑')),
+          byHand && cardPicker(bp, A, [...sp, 'cards'], 'Cards in this slot'),
+          oddsTable(bp, A, sp, sl)); }),
         h('button', { class: 'chip', onclick: () => A.mkEdit((x: Blueprint) => { x.economy!.shop!.boosters[bi].slots.push({ count: 1, rarity: 'rare' }); }) }, '+ slot'),
         row(num(bp, A, [...bpth, 'pity', 'every'], { label: 'Pity: guarantee every N packs (0 = off)', min: 0, max: 50 }),
           b.pity?.every ? sel(bp, A, [...bpth, 'pity', 'rarity'], RARITIES, { label: 'at least' }) : null)); }),
@@ -1203,6 +1209,22 @@ function shopView(bp: Blueprint, A: any) {
           s.items.push({ id: nextId('starter', s.items.map((q) => q.id)), name: d.name, kind: 'deck', ref: d.id, price: 0, repeat: 'once', group: 'starter', badge: 'Starter', text: 'Free: choose one to begin.' }); }, 'shop') }, '+ Free starter pick (choose one of your decks)'))),
     dupesCraftPanel(bp, A),
   ];
+}
+/** How likely each card is on one draw of a slot: a weight per card (1 = normal, 0 = never) and its chance. */
+function oddsTable(bp: Blueprint, A: any, sp: Path, sl: BoosterSlotBP) {
+  const all = sl.cards?.length ? [...new Set(sl.cards)] : slotPool(bp, { ...sl, weights: undefined });
+  if (!all.length) return h('p', { class: 'mk-prob bug' }, 'This slot can give no cards: loosen its filters or pick some cards.');
+  const odds = new Map(slotOdds(bp, sl).map((o) => [o.id, o.p]));
+  const changed = Object.values(sl.weights ?? {}).some((w) => w !== 1);
+  return h('details', { class: 'mk-odds', open: changed }, h('summary', {}, `Likelihoods${changed ? ' (customised)' : ' (all equal)'}`),
+    h('table', { class: 'mk-odds-table' }, h('thead', {}, h('tr', {}, h('th', {}, 'Card'), h('th', {}, 'Rarity'), h('th', {}, 'Weight'), h('th', {}, 'Chance per card drawn'))),
+      h('tbody', {}, all.map((id) => { const c = bp.cards.find((k) => k.id === id); const w = sl.weights?.[id] ?? 1; return h('tr', { class: cls(!w && 'off') },
+        h('td', {}, c?.name ?? id), h('td', { class: 'muted' }, c?.rarity ?? 'common'),
+        h('td', {}, h('input', { type: 'number', min: 0, max: 100, step: 0.5, value: w, 'aria-label': `Weight of ${c?.name ?? id}`, onchange: (e: Event) => A.mkEdit((x: Blueprint) => {
+          let t: any = x; for (const k of sp) t = t[k]; const v = Math.max(0, Number((e.target as HTMLInputElement).value) || 0);
+          t.weights ??= {}; if (v === 1) delete t.weights[id]; else t.weights[id] = v; if (!Object.keys(t.weights).length) delete t.weights; }) })),
+        h('td', {}, w ? `${(100 * (odds.get(id) ?? 0)).toFixed(1)}%` : 'never')); }))),
+    changed && h('button', { class: 'ghost', onclick: () => A.mkEdit((x: Blueprint) => { let t: any = x; for (const k of sp) t = t[k]; delete t.weights; }) }, 'Make all equal again'));
 }
 /** Collectible cards (for card pickers). */
 const collectible = (bp: Blueprint): [string, string][] => bp.cards.filter((c) => !['token', 'leader'].includes(bp.types.find((t) => t.id === c.type)?.role ?? '')).map((c) => [c.id, c.name]);

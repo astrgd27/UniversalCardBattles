@@ -1004,3 +1004,9 @@ svg.sel-arrows { color: var(--accent2); }
 .save-tools { max-width: 720px; margin: 6px auto; } .save-tools summary { cursor: pointer; }
 .mk-econ-check { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; } .mk-econ-check li.bug { color: var(--bad, #e5484d); }
 .mk-run-list { margin: 4px 0; padding-left: 20px; }
+.mk-slot { padding: 6px 0; border-top: 1px dashed var(--line); }
+.mk-odds summary { cursor: pointer; font-size: 12px; }
+.mk-odds-table { border-collapse: collapse; font-size: 12px; margin: 4px 0; }
+.mk-odds-table th, .mk-odds-table td { padding: 2px 8px; text-align: left; }
+.mk-odds-table tr.off { opacity: .45; }
+.mk-odds-table input { width: 64px; }

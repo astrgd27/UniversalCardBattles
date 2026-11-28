@@ -66,6 +66,8 @@ try {
   await page.click('[data-station=shop]');
   await page.click('[data-act=mk-example-economy]');
   ok(await page.isVisible('.mk-bugs.good') && (await page.locator('.mk-shop-item').count()) >= 3, `shop example builds (${await page.textContent('.mk-bugs')})`);
+  await page.selectOption('[data-act=mk-slot-mode] >> nth=0', 'hand');
+  ok((await page.locator('.mk-cardpick').count()) > 0 && (await page.locator('.mk-odds').count()) > 0 && await page.isVisible('.mk-bugs.good'), 'a pack slot can hand-pick cards, with likelihoods');
   await page.click('[data-station=campaign]');
   ok((await page.locator('.mk-battle').count()) === 5, 'campaign example has five battles');
   ok(await page.isVisible('[data-check=ok]'), 'the stuck-player check passes on the example');

@@ -559,6 +559,11 @@ A survey of about 30 published TCG rulebooks (`docs/COVERAGE.md`, second table) 
 - Tests: `economy.test.ts` (runtime and compiler); the e2e run covers the check, a battle playtest, the run node, crafting and the save tools.
 - Not done: the economy simulator (on hold).
 
+## Done: booster contents
+- Card **sets** (expansion tags).
+- Booster slots draw from filters (rarity, type, color, set) or from a hand-picked card list, with per-card **weights** (shown as chances per draw; 0 = never).
+- Lint warns about empty slots (they are skipped). Test: `economy.test.ts` ("boosters:").
+
 ## Possible next steps
 - NIGHTFALL: the remaining art; human playtests to confirm the AI-tuned numbers.
 - Shadow Earth: card art prompts, a tutorial, human playtests of the 2.0 numbers.
