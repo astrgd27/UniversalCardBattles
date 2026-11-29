@@ -18,6 +18,16 @@ Benchmark: five default modules are mechanics-faithful, differently themed clone
 6. **No subagents.** Verify the UI with `npm run -s e2e` (Playwright, text output). Take at most one 1x screenshot, and only when the layout itself changed.
 7. **Small commits per vertical slice**, on the session branch.
 
+## UI layout check (do this whenever you add or change any screen)
+
+Every interface must use the full screen width: prefer more horizontal and less vertical.
+- Page containers use `max-width: var(--page)`, never a fixed narrow width.
+- Small settings panels sit side by side. In the Workshop, `stationFlow` flows runs of small `.mk-panel`s into columns. Panels holding grids or long lists stay full width (the `BIG` selector in `ui/maker.ts`).
+- Lists of similar editors (shop items, packs, runs) tile across the width. Use tables for value × currency grids.
+- Optional or advanced parts go in fold-outs (`fold()` in `ui/maker.ts`). The header shows the current state, so nobody has to open one to check it.
+- Avoid one-field-per-row stacks, labels floating beside inputs, and rows stretched edge to edge with lots of empty space.
+- After a change, check the screen at a wide desktop (~1900px) and at iPad (~1024px). In your report, note that you did this check.
+
 ## Layout
 
 - `packages/engine/src`: the kernel (types, util, rng, expr, effects, match, view, validate, module). It is browser-safe and has no node imports.

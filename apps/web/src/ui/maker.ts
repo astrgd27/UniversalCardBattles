@@ -205,10 +205,25 @@ function workshop(ui: any, A: any, mk: MakerUI, bp: Blueprint) {
     h('div', { class: cls('mk-body', sideOff() && 'side-off') },
       h('nav', { class: 'mk-path', 'aria-label': 'Build stations' }, STATIONS.map((s, i) => h('button', { class: cls('mk-station', s.id === mk.station && 'on', done.has(s.quest) && 'done'), onclick: () => A.mkStation(s.id), 'data-station': s.id },
         h('span', { class: 'mk-st-n' }, done.has(s.quest) ? '★' : String(i + 1)), h('span', { class: 'mk-st-icon' }, s.icon), h('span', { class: 'mk-st-name' }, s.name)))),
-      h('main', { class: 'mk-main' }, h('div', { class: 'mk-head' }, h('h2', {}, `${st.icon} ${st.name}`), h('span', { class: cls('chip', done.has(st.quest) && 'good') }, done.has(st.quest) ? `★ ${st.goal}` : `Quest · ${st.goal} (+${st.xp} XP)`)), views[mk.station]()),
+      h('main', { class: 'mk-main' }, h('div', { class: 'mk-head' }, h('h2', {}, `${st.icon} ${st.name}`), h('span', { class: cls('chip', done.has(st.quest) && 'good') }, done.has(st.quest) ? `★ ${st.goal}` : `Quest · ${st.goal} (+${st.xp} XP)`)), ...stationFlow(views[mk.station]())),
       !sideOff() && h('aside', { class: 'mk-side' }, guide(mk.station, probs, A, mk))),
     mk.toast && Date.now() - mk.toast.at < 6000 && h('button', { class: 'mk-toast', onclick: A.mkToast }, mk.toast.xp ? h('span', { class: 'mk-xp' }, `+${mk.toast.xp} XP`) : null, mk.toast.text),
     celebrating && h('div', { class: 'mk-confetti', 'aria-hidden': 'true' }, Array.from({ length: 28 }, (_, i) => h('i', { style: `--i:${i};animation-delay:-${Date.now() - mk.celebrate}ms` }))));
+}
+
+/** Full-width layout: runs of two or more small panels flow into side-by-side columns; panels holding grids or long
+ * lists (mode cards, recipes, the board, battles, shop items...) stay full width. Keep new stations compatible with this. */
+const BIG = '.mk-modes, .mk-recipes, .mk-board, .mk-battle, .mk-run, .mk-shop-item, .mk-slot, .mk-rulebook, .mk-cards, .mk-split';
+function stationFlow(kids: unknown): Child[] {
+  const out: Child[] = [];
+  let run: HTMLElement[] = [];
+  const flush = () => { if (run.length >= 2) out.push(h('div', { class: 'mk-flow' }, run)); else out.push(...run); run = []; };
+  for (const k of [kids].flat(9) as Child[]) {
+    const small = k instanceof HTMLElement && ((k.classList.contains('mk-panel') && !k.querySelector(BIG)) || k.classList.contains('mk-lab-box'));
+    if (small) run.push(k); else { if (k == null || k === false) continue; flush(); out.push(k); }
+  }
+  flush();
+  return out;
 }
 
 const TIPS: Record<Station, string> = {
@@ -1106,7 +1121,7 @@ function publishView(bp: Blueprint, A: any, bugs: number) {
   return [
     panel(pub ? 'Published' : 'Publish to your library', hint(pub ? `${bp.name} is in your library. Publish again after changes to update it.` : 'Your game will appear in the library next to the official ones, with deckbuilder, gallery and saves.'),
       row(h('button', { class: 'cta', onclick: A.mkPublish, disabled: bugs > 0, 'data-act': 'mk-publish' }, pub ? '★ Update published game' : '★ Publish'), pub && h('button', { class: 'ghost', onclick: A.mkUnpublish }, 'Remove from library'))),
-    panel('Rulebook', hint('Written automatically from your design. Read it like a new player would.'), rulebook(bp).map((s) => h('div', { class: 'mk-rules' }, h('h4', {}, s.title), h('ul', {}, s.items.map((i) => h('li', {}, i))))),
+    panel('Rulebook', hint('Written automatically from your design. Read it like a new player would.'), h('div', { class: 'mk-rulebook' }, rulebook(bp).map((s) => h('div', { class: 'mk-rules' }, h('h4', {}, s.title), h('ul', {}, s.items.map((i) => h('li', {}, i)))))),
       h('button', { onclick: A.mkRulebook }, '⬇ Download rulebook (.md)')),
     panel('Share', hint('A module package (.zip) can be opened by anyone with "Load a game" in the library. The blueprint (.maker.json) opens in the Game Maker so others can remix it.'),
       row(h('button', { onclick: A.mkExportZip, disabled: bugs > 0 }, '⬇ Export module (.zip)'), h('button', { onclick: A.mkExportJson }, '⬇ Export blueprint (.maker.json)'))),
@@ -1131,8 +1146,8 @@ function economyBasics(bp: Blueprint, A: any) {
   const eco = bp.economy!;
   return [
     panel('Currencies', hint('Up to five. The first one is the main currency. Battles pay rewards in any of them, and each shop item is priced in one.'),
-      eco.currencies.map((c, i) => row(txt(bp, A, ['economy', 'currencies', i, 'name'], { label: 'Name' }), txt(bp, A, ['economy', 'currencies', i, 'icon'], { label: 'Icon' }),
-        num(bp, A, ['economy', 'currencies', i, 'start'], { label: 'Players start with', min: 0, max: 100000 }), h('span', { class: 'muted' }, i === 0 ? 'main' : `id: ${c.id}`),
+      eco.currencies.map((c, i) => h('div', { class: 'mk-cur-row' }, txt(bp, A, ['economy', 'currencies', i, 'name'], { label: 'Name' }), txt(bp, A, ['economy', 'currencies', i, 'icon'], { label: 'Icon' }),
+        num(bp, A, ['economy', 'currencies', i, 'start'], { label: 'Start with', min: 0, max: 100000 }), h('span', { class: 'muted' }, i === 0 ? 'main' : `id: ${c.id}`),
         eco.currencies.length > 1 && h('button', { class: 'x', onclick: () => A.mkEdit((b: Blueprint) => { b.economy!.currencies.splice(i, 1); }), 'aria-label': 'Remove currency' }, '🗑'))),
       eco.currencies.length < 5 && h('button', { 'data-act': 'mk-add-currency', onclick: () => A.mkEdit((b: Blueprint) => { const ids = b.economy!.currencies.map((c) => c.id); b.economy!.currencies.push({ id: nextId('coin', ids), name: 'New Currency', icon: '●', start: 0 }); }) }, '+ Currency')),
     panel('Every player starts with', hint('Decks given to a new player for free. Leave this empty to make them pick a free starter in the shop instead.'),
@@ -1162,7 +1177,7 @@ function shopView(bp: Blueprint, A: any) {
   const typeOpts: [string, string][] = [['', 'any type'], ...bp.types.map((t) => [t.id, t.name] as [string, string])];
   const colorOpts: [string, string][] = [['', 'any color'], ...bp.colors.map((c) => [c.id, c.name] as [string, string])];
   const rarityCount = Object.fromEntries(RARITIES.map(([r]) => [r, bp.cards.filter((c) => (c.rarity ?? 'common') === r).length]));
-  return [head, ...economyBasics(bp, A),
+  return [head, ...economyBasics(bp, A), dupesCraftPanel(bp, A),
     panel('Booster packs', hint(`Each slot gives that many random cards from a pool. Your cards: ${RARITIES.map(([r, n]) => `${rarityCount[r]} ${n.toLowerCase()}`).join(', ')} (set rarity on each card, or use the button).`),
       row(h('button', { class: 'ghost', onclick: () => A.mkEdit((b: Blueprint) => rarityFromCost(b)) }, 'Set rarities from cost')),
       shop.boosters.map((b, bi) => { const bpth: Path = ['economy', 'shop', 'boosters', bi]; return h('div', { class: 'mk-sub' },
@@ -1207,7 +1222,6 @@ function shopView(bp: Blueprint, A: any) {
       row(h('button', { 'data-act': 'mk-add-item', onclick: () => A.mkEdit((x: Blueprint) => { const s = x.economy!.shop!; s.items.push({ id: nextId('item', s.items.map((q) => q.id)), name: s.boosters[0]?.name ?? 'Deck', kind: s.boosters.length ? 'booster' : 'deck', ref: s.boosters[0]?.id ?? x.decks[0]?.id ?? '', price: 50, repeat: s.boosters.length ? 'forever' : 'once' }); }, 'shop') }, '+ Item'),
         h('button', { class: 'ghost', 'data-act': 'mk-add-starters', onclick: () => A.mkEdit((x: Blueprint) => { const s = x.economy!.shop!; for (const d of x.decks.slice(0, 4)) if (!s.items.some((q) => q.kind === 'deck' && q.ref === d.id && q.group === 'starter'))
           s.items.push({ id: nextId('starter', s.items.map((q) => q.id)), name: d.name, kind: 'deck', ref: d.id, price: 0, repeat: 'once', group: 'starter', badge: 'Starter', text: 'Free: choose one to begin.' }); }, 'shop') }, '+ Free starter pick (choose one of your decks)'))),
-    dupesCraftPanel(bp, A),
   ];
 }
 /** How likely each card is on one draw of a slot: a weight per card (1 = normal, 0 = never) and its chance. */
@@ -1285,7 +1299,7 @@ function battleEditor(bp: Blueprint, A: any, en: EncounterBP, ei: number, deckOp
   const twistN = Object.values(tw).filter((v) => v !== undefined && v !== 0 && v !== '').length;
   const lines = (en.before?.length ?? 0) + (en.win?.length ?? 0) + (en.lose?.length ?? 0);
   const gated = [...(en.requires ?? []), ...(en.requiresAny ?? [])].length;
-  const opt = (icon: string, name: string, state: string, on: boolean) => [h('span', {}, `${icon} ${name}`), h('span', { class: cls('mk-opt-state', on && 'on') }, state)];
+  const opt = (icon: string, name: string, state: string, on: boolean) => [h('span', {}, `${icon} ${name}`), h('span', { class: cls('mk-fold-state', on && 'on') }, state)];
   const who = h('section', { class: 'mk-box' }, h('h4', {}, 'Opponent'),
     h('div', { class: 'mk-form' }, txt(bp, A, [...ep, 'name'], { label: 'Battle name' }), txt(bp, A, [...ep, 'opponent'], { label: 'Opponent' }), txt(bp, A, [...ep, 'portrait'], { label: 'Portrait (emoji)' }),
       sel(bp, A, [...ep, 'deck'], deckOpts, { label: 'Their deck' }), sel(bp, A, [...ep, 'ai'], AI_LEVELS, { label: 'AI' }), sel(bp, A, [...ep, 'tier'], tierOpts, { label: 'Tier', map: Number }),
@@ -1297,28 +1311,28 @@ function battleEditor(bp: Blueprint, A: any, en: EncounterBP, ei: number, deckOp
     cardPicker(bp, A, [...ep, 'cards'], 'First win: cards'), cardPicker(bp, A, [...ep, 'choose'], 'First win: choose one of'),
     packs.length > 0 && h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, 'Packs on the first win:'), packs.map((p) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!en.packs?.includes(p.id),
       onchange: (e: Event) => setEn((t) => { const on = (e.target as HTMLInputElement).checked; t.packs = on ? [...(t.packs ?? []), p.id] : (t.packs ?? []).filter((q) => q !== p.id); }) }), p.name))));
-  const unlock = camp.encounters.length + (camp.runs?.length ?? 0) > 1 && fold(`b:${en.id}:gates`, false, opt('🔒', 'Unlocking', gated ? `after ${gated} battle${gated > 1 ? 's' : ''}` : 'open from the start', gated > 0), 'mk-opt mk-wide',
+  const unlock = camp.encounters.length + (camp.runs?.length ?? 0) > 1 && fold(`b:${en.id}:gates`, false, opt('🔒', 'Unlocking', gated ? `after ${gated} battle${gated > 1 ? 's' : ''}` : 'open from the start', gated > 0), 'mk-fold mk-wide',
     gateRow(bp, A, ep, 'requires', 'Unlocked after beating all of:', en.id), gateRow(bp, A, ep, 'requiresAny', 'Or after any one of:', en.id), gateRow(bp, A, ep, 'excludes', 'Closes for good if you beat (pick a path):', en.id));
-  const bonus = fold(`b:${en.id}:bonus`, false, opt('⭐', 'Bonus objective', en.bonus ? `${[en.bonus.turns && `≤${en.bonus.turns} turns`, en.bonus.life && `${en.bonus.life}+ life`].filter(Boolean).join(', ') || 'any win'}${sumMoney(bp, en.bonus.reward) ? ` → ${sumMoney(bp, en.bonus.reward)}` : ''}` : 'off', !!en.bonus), 'mk-opt',
+  const bonus = fold(`b:${en.id}:bonus`, false, opt('⭐', 'Bonus objective', en.bonus ? `${[en.bonus.turns && `≤${en.bonus.turns} turns`, en.bonus.life && `${en.bonus.life}+ life`].filter(Boolean).join(', ') || 'any win'}${sumMoney(bp, en.bonus.reward) ? ` → ${sumMoney(bp, en.bonus.reward)}` : ''}` : 'off', !!en.bonus), 'mk-fold',
     h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!en.bonus, 'data-act': 'mk-bonus', onchange: (e: Event) => setEn((t, b) => { if ((e.target as HTMLInputElement).checked) t.bonus = { turns: 8, reward: { [b.economy!.currencies[0].id]: 25 } }; else delete t.bonus; }) }), 'Pay a one-time bonus for a strong win'),
     en.bonus && h('div', { class: 'mk-form' }, num(bp, A, [...ep, 'bonus', 'turns'], { label: 'Win within turns (0 = any)', min: 0, max: 99 }), life && num(bp, A, [...ep, 'bonus', 'life'], { label: 'With at least life (0 = any)', min: 0, max: 100000 })),
     en.bonus && moneyTable(bp, A, [[[...ep, 'bonus', 'reward'], 'Bonus']]));
-  const twists = fold(`b:${en.id}:twists`, false, opt('🎲', 'Twists at the start', twistN ? `${twistN} set` : 'none', twistN > 0), 'mk-opt',
+  const twists = fold(`b:${en.id}:twists`, false, opt('🎲', 'Twists at the start', twistN ? `${twistN} set` : 'none', twistN > 0), 'mk-fold',
     h('div', { class: 'mk-form' },
       life && num(bp, A, [...ep, 'twists', 'oppLife'], { label: 'Opponent extra life', min: -1000, max: 100000 }), life && num(bp, A, [...ep, 'twists', 'myLife'], { label: 'Your extra life (− = handicap)', min: -1000, max: 100000 }),
       num(bp, A, [...ep, 'twists', 'oppCards'], { label: 'Opponent extra cards', min: 0, max: 10 }), num(bp, A, [...ep, 'twists', 'myCards'], { label: 'Your extra cards', min: 0, max: 10 }),
       sel(bp, A, [...ep, 'twists', 'oppUnit'], [['', 'none'], ...unitOpts(bp)], { label: 'Opponent starts with', map: (v) => v || undefined }),
       sel(bp, A, [...ep, 'twists', 'myUnit'], [['', 'none'], ...unitOpts(bp)], { label: 'You start with', map: (v) => v || undefined })));
-  const boss = fold(`b:${en.id}:boss`, false, opt('👑', 'Boss phase', en.boss ? `${en.boss.at === 'life' ? `at ${en.boss.n} life` : `from turn ${en.boss.n}`}` : 'off', !!en.boss), 'mk-opt',
+  const boss = fold(`b:${en.id}:boss`, false, opt('👑', 'Boss phase', en.boss ? `${en.boss.at === 'life' ? `at ${en.boss.n} life` : `from turn ${en.boss.n}`}` : 'off', !!en.boss), 'mk-fold',
     h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!en.boss, 'data-act': 'mk-boss', onchange: (e: Event) => setEn((t, b) => { if ((e.target as HTMLInputElement).checked) t.boss = { at: b.win.life > 0 ? 'life' : 'turn', n: b.win.life > 0 ? Math.max(1, Math.round(b.win.life / 2)) : 5, say: 'Now I am angry!', aggressive: true }; else delete t.boss; }) }), 'The opponent changes partway through'),
     en.boss && h('div', { class: 'mk-form' }, sel(bp, A, [...ep, 'boss', 'at'], life ? [['life', 'when its life drops to'], ['turn', 'from turn']] : [['turn', 'from turn']], { label: 'Starts' }), num(bp, A, [...ep, 'boss', 'n'], { label: 'N', min: 1, max: 100000 }),
       sel(bp, A, [...ep, 'boss', 'summon'], [['', 'no summon'], ...unitOpts(bp)], { label: 'Summons', map: (v) => v || undefined }), chk(bp, A, [...ep, 'boss', 'aggressive'], 'Fights harder (attacks more)')),
     en.boss && txt(bp, A, [...ep, 'boss', 'say'], { label: 'It says', wide: true }));
-  const talk = fold(`b:${en.id}:talk`, false, opt('💬', 'Dialogue', lines ? `${lines} line${lines > 1 ? 's' : ''}` : 'none', lines > 0), 'mk-opt mk-wide',
+  const talk = fold(`b:${en.id}:talk`, false, opt('💬', 'Dialogue', lines ? `${lines} line${lines > 1 ? 's' : ''}` : 'none', lines > 0), 'mk-fold mk-wide',
     h('div', { class: 'mk-lines-grid' }, linesEditor(bp, A, [...ep, 'before'], 'Before the battle', en.opponent), linesEditor(bp, A, [...ep, 'win'], 'After a win', en.opponent), linesEditor(bp, A, [...ep, 'lose'], 'After a loss', en.opponent)));
   const d = fold(`b:${en.id}`, ei === camp.encounters.length - 1,
     [`${en.portrait ?? '⚔'} ${en.name} — vs ${en.opponent} (tier ${en.tier}${gated ? `, after ${gated} win${gated > 1 ? 's' : ''}` : ''})`], 'mk-sub mk-battle',
-    h('div', { class: 'mk-bgrid' }, who, pay), h('div', { class: 'mk-opts' }, unlock, bonus, twists, boss, talk));
+    h('div', { class: 'mk-bgrid' }, who, pay), h('div', { class: 'mk-folds' }, unlock, bonus, twists, boss, talk));
   d.dataset.battle = en.id;
   return d;
 }
@@ -1343,10 +1357,11 @@ function runsPanel(bp: Blueprint, A: any) {
         h('button', { class: 'x', 'aria-label': 'Remove from run', onclick: () => A.mkEdit((b: Blueprint) => { b.economy!.campaign!.runs![ri].battles.splice(bi, 1); }) }, '✕')))),
       h('select', { 'aria-label': 'Add a battle to the run', 'data-act': 'mk-run-add', onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; if (v) A.mkEdit((b: Blueprint) => { b.economy!.campaign!.runs![ri].battles.push(v); }); } },
         [['', '+ add a battle'], ...encOpts.filter(([id]) => !runs.some((q) => q.battles.includes(id)))].map(([v, l]) => h('option', { value: v }, l))),
-      gateRow(bp, A, rp, 'requires', 'Unlocked after beating:', r.id), gateRow(bp, A, rp, 'requiresAny', 'Or after any one of:', r.id),
-      h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, 'Run reward (first):'), eco.currencies.map((c) => num(bp, A, [...rp, 'first', c.id], { label: `${c.icon ?? ''} ${c.name}`, min: 0, max: 100000 }))),
-      h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, 'Each later run:'), eco.currencies.map((c) => num(bp, A, [...rp, 'repeat', c.id], { label: `${c.icon ?? ''} ${c.name}`, min: 0, max: 100000 }))),
-      linesEditor(bp, A, [...rp, 'before'], 'Before the run', 'Narrator'), linesEditor(bp, A, [...rp, 'win'], 'After winning the run', 'Narrator'), linesEditor(bp, A, [...rp, 'lose'], 'When the run is lost', 'Narrator')); d.dataset.run = r.id; return d; }),
+      fold(`r:${r.id}:gates`, false, [h('span', {}, '🔒 Unlocking'), h('span', { class: cls('mk-fold-state', !!(r.requires?.length || r.requiresAny?.length) && 'on') }, r.requires?.length || r.requiresAny?.length ? `after ${(r.requires?.length ?? 0) + (r.requiresAny?.length ?? 0)} battle(s)` : 'open from the start')], 'mk-fold',
+        gateRow(bp, A, rp, 'requires', 'Unlocked after beating all of:', r.id), gateRow(bp, A, rp, 'requiresAny', 'Or after any one of:', r.id)),
+      moneyTable(bp, A, [[[...rp, 'first'], 'Run reward (first)'], [[...rp, 'repeat'], 'Each later run']]),
+      fold(`r:${r.id}:talk`, false, [h('span', {}, '💬 Dialogue'), h('span', { class: 'mk-fold-state' }, `${(r.before?.length ?? 0) + (r.win?.length ?? 0) + (r.lose?.length ?? 0)} lines`)], 'mk-fold',
+        h('div', { class: 'mk-lines-grid' }, linesEditor(bp, A, [...rp, 'before'], 'Before the run', 'Narrator'), linesEditor(bp, A, [...rp, 'win'], 'After winning the run', 'Narrator'), linesEditor(bp, A, [...rp, 'lose'], 'When the run is lost', 'Narrator')))); d.dataset.run = r.id; return d; }),
     h('button', { 'data-act': 'mk-add-run', onclick: () => A.mkEdit((b: Blueprint) => { const c2 = b.economy!.campaign!; const list = (c2.runs ??= []);
       list.push({ id: nextId('run', [...list.map((q) => q.id), ...c2.encounters.map((e) => e.id)]), name: 'The Gauntlet', portrait: '🏁', battles: [], tier: c2.tiers.length, first: { [b.economy!.currencies[0].id]: 150 }, repeat: { [b.economy!.currencies[0].id]: 30 },
         before: [{ speaker: 'Narrator', text: 'Win them all in a row, with one deck. Lose once and you start over.' }] }); }, 'campaign') }, '+ Battle run'));
@@ -1364,8 +1379,8 @@ function campaignView(bp: Blueprint, A: any) {
       camp.tiers.map((_, i) => row(txt(bp, A, ['economy', 'campaign', 'tiers', i], { label: `Tier ${i + 1}` }),
         camp.tiers.length > 1 && h('button', { class: 'x', onclick: () => A.mkEdit((b: Blueprint) => { const c2 = b.economy!.campaign!; c2.tiers.splice(i, 1); for (const e of c2.encounters) if (e.tier > i + 1) e.tier--; else if (e.tier === i + 1) e.tier = Math.max(1, i); }), 'aria-label': 'Remove tier' }, '🗑'))),
       h('button', { class: 'chip', onclick: () => A.mkEdit((b: Blueprint) => { b.economy!.campaign!.tiers.push(`Chapter ${b.economy!.campaign!.tiers.length + 1}`); }) }, '+ tier')),
-    runsPanel(bp, A),
     economyCheck(bp),
+    runsPanel(bp, A),
     panel('Battles', hint('Opponents play a deck you designed in Decks. Rewards are paid in each currency: a first win, each replay win, and even a loss.'),
       camp.encounters.map((en, ei) => battleEditor(bp, A, en, ei, deckOpts, tierOpts)),
       h('button', { 'data-act': 'mk-add-battle', onclick: () => A.mkEdit((b: Blueprint) => { const c2 = b.economy!.campaign!; const id = nextId('battle', c2.encounters.map((e) => e.id));
@@ -1417,7 +1432,7 @@ function libraryView(A: any, canSave: boolean, game: string) {
     h('details', { open: !mine.length }, h('summary', {}, `Starter scripts (${STARTER_SCRIPTS.length})`), h('ul', { class: 'mk-lib-list' }, STARTER_SCRIPTS.map(item))));
 }
 function labView(bp: Blueprint, A: any, mk: MakerUI, mod: Mod | null) {
-  const box = (key: string, path: Path, title: string, help: string, sample: string) => h('div', { class: 'mk-sub' }, h('strong', {}, title), hint(help),
+  const box = (key: string, path: Path, title: string, help: string, sample: string) => h('div', { class: 'mk-sub mk-lab-box' }, h('strong', {}, title), hint(help),
     h('textarea', { class: 'code', rows: 6, placeholder: sample, 'aria-label': title, onchange: (e: Event) => A.mkRaw(key, path, (e.target as HTMLTextAreaElement).value) }, get(bp, path) !== undefined ? JSON.stringify(get(bp, path), null, 1) : ''),
     mk.rawErr[key] && h('p', { class: 'mk-prob bug' }, `JSON error: ${mk.rawErr[key]}`));
   return [

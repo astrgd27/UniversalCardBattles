@@ -75,7 +75,7 @@ try {
   ok(!(await page.isVisible('.mk-battle[open] [data-act=mk-boss]')), 'boss phase is folded away until opened');
   await page.click('.mk-battle[open] [data-fold$=":boss"] > summary');
   await page.click('.mk-battle[open] [data-act=mk-boss]');
-  ok(await page.isVisible('.mk-battle[open] [data-fold$=":boss"][open] .mk-opt-state.on'), 'boss phase opens, turns on and stays open after the edit');
+  ok(await page.isVisible('.mk-battle[open] [data-fold$=":boss"][open] .mk-fold-state.on'), 'boss phase opens, turns on and stays open after the edit');
   await page.click('.mk-battle[open] [data-act=mk-boss]');
   await page.click('.mk-battle[open] [data-act=mk-play-battle]');
   ok(await page.isVisible('.versus'), 'playtest a single battle from the Workshop');

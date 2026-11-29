@@ -576,6 +576,13 @@ A survey of about 30 published TCG rulebooks (`docs/COVERAGE.md`, second table) 
 - Optional parts are fold-outs whose header shows their state: Unlocking, Bonus objective (off until turned on), Twists at the start, Boss phase (off until turned on), and Dialogue.
 - Open or closed fold-outs (battles, runs and their sections) stay that way while you edit.
 
+## Done: full-width layout pass
+- Rule (in CLAUDE.md): every screen uses the full width (more horizontal, less vertical). Check wide desktop and iPad after any UI change.
+- Page containers use `--page` (1720px) instead of 1180px.
+- Game home: the emblem sits beside the title, and the menu is a tile grid. Match setup puts the seats on the left and Start/options on the right.
+- Workshop: `stationFlow` puts runs of small panels into up to 3 columns. Shop items, packs and runs tile across the width. Currencies are compact rows. The rulebook flows in columns. Script Lab editors sit side by side.
+- Battle and run editors use reward tables and fold-outs (unlocking, bonus, twists, boss, dialogue).
+
 ## Possible next steps
 - NIGHTFALL: the remaining art; human playtests to confirm the AI-tuned numbers.
 - Shadow Earth: card art prompts, a tutorial, human playtests of the 2.0 numbers.
