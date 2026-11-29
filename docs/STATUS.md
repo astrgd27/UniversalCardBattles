@@ -571,6 +571,11 @@ A survey of about 30 published TCG rulebooks (`docs/COVERAGE.md`, second table) 
 - **Deck picker:** a dropdown of your decks and the starter decks (starters open as an editable copy), plus New deck, Delete and the deck rules.
 - On narrow screens, Collection and Deck tabs replace the two columns.
 
+## Done: campaign battle editor layout
+- Each battle is laid out in two side-by-side boxes. **Opponent** holds name, portrait, decks, AI, tier, replay and Playtest. **Rewards** has a table (first win / replay / loss × each currency), plus card and pack rewards.
+- Optional parts are fold-outs whose header shows their state: Unlocking, Bonus objective (off until turned on), Twists at the start, Boss phase (off until turned on), and Dialogue.
+- Open or closed fold-outs (battles, runs and their sections) stay that way while you edit.
+
 ## Possible next steps
 - NIGHTFALL: the remaining art; human playtests to confirm the AI-tuned numbers.
 - Shadow Earth: card art prompts, a tutorial, human playtests of the 2.0 numbers.

@@ -2,7 +2,7 @@
 // previews, the ability builder, playtests, the AI lab, publishing and the Script Lab). Everything edits a blueprint.
 import type { Mod } from '#engine';
 import {
-  type Ability, type Blueprint, type CardBP, type Cond, type Effect, type TargetPick, pickText, USAGE, balanceReport, setCardCost, shopOn, campaignOn, slotPool, slotOdds, setsOf, rarityFromCost, starterEconomy, economyIssues, type BoosterSlotBP, type EffectKind, type Phase, type Role, type TargetKind, type When,
+  type Ability, type Blueprint, type CardBP, type EncounterBP, type Cond, type Effect, type TargetPick, pickText, USAGE, balanceReport, setCardCost, shopOn, campaignOn, slotPool, slotOdds, setsOf, rarityFromCost, starterEconomy, economyIssues, type BoosterSlotBP, type EffectKind, type Phase, type Role, type TargetKind, type When,
   KEYWORD_RULES, RECIPES, ROLES, setRecipeOpt, featuresOf, fitIssues, COND_OP, EVENT_TEXT, UNIT_ROLES, cardText, costLabel, effectText, rulebook, slug,
   type RecipeOpt, type LibraryScript, STARTER_SCRIPTS, type WizAnswers, type WizStep, WIZARD, optionsFor, wizardBuild,
 } from '#maker';
@@ -1260,6 +1260,68 @@ function gateRow(bp: Blueprint, A: any, path: Path, key: 'requires' | 'requiresA
   return h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, label), others.map(([id, name]) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: cur.includes(id),
     onchange: (e: Event) => A.mkEdit((b: Blueprint) => { const t = get(b, path); const on = (e.target as HTMLInputElement).checked; t[key] = on ? [...new Set([...(t[key] ?? []), id])] : (t[key] ?? []).filter((q: string) => q !== id); if (!t[key].length) delete t[key]; }) }), name)));
 }
+/** A fold-out section whose open/closed state survives redraws (the whole screen is rebuilt on every edit). */
+const FOLDS = new Map<string, boolean>();
+function fold(key: string, open: boolean, summary: Child[], cls0: string, ...kids: Child[]) {
+  const d = h('details', { class: cls0, open: FOLDS.get(key) ?? open, 'data-fold': key }, h('summary', {}, summary), kids) as HTMLDetailsElement;
+  d.addEventListener('toggle', () => FOLDS.set(key, d.open));
+  return d;
+}
+/** Rewards as a small table: one row per occasion, one column per currency. */
+function moneyTable(bp: Blueprint, A: any, rows: [Path, string][]) {
+  const cur = bp.economy!.currencies;
+  return h('table', { class: 'mk-money' },
+    h('thead', {}, h('tr', {}, h('th', {}), cur.map((c) => h('th', {}, `${c.icon ?? ''} ${c.name}`)))),
+    h('tbody', {}, rows.map(([path, label]) => h('tr', {}, h('th', { scope: 'row' }, label), cur.map((c) => h('td', {}, num(bp, A, [...path, c.id], { min: 0, max: 100000, title: `${label} ${c.name}` })))))));
+}
+const sumMoney = (bp: Blueprint, r?: Record<string, number>) => bp.economy!.currencies.filter((c) => r?.[c.id]).map((c) => `${r![c.id]} ${c.icon || c.name}`).join(' + ');
+/** One campaign battle: who and how on the left, rewards on the right, then optional fold-outs. */
+function battleEditor(bp: Blueprint, A: any, en: EncounterBP, ei: number, deckOpts: [string, string][], tierOpts: [string, string][]) {
+  const camp = bp.economy!.campaign!, packs = bp.economy!.shop?.boosters ?? [];
+  const ep: Path = ['economy', 'campaign', 'encounters', ei];
+  const setEn = (fn: (t: EncounterBP, b: Blueprint) => void) => A.mkEdit((b: Blueprint) => fn(b.economy!.campaign!.encounters[ei], b));
+  const life = bp.win.life > 0;
+  const tw = en.twists ?? {};
+  const twistN = Object.values(tw).filter((v) => v !== undefined && v !== 0 && v !== '').length;
+  const lines = (en.before?.length ?? 0) + (en.win?.length ?? 0) + (en.lose?.length ?? 0);
+  const gated = [...(en.requires ?? []), ...(en.requiresAny ?? [])].length;
+  const opt = (icon: string, name: string, state: string, on: boolean) => [h('span', {}, `${icon} ${name}`), h('span', { class: cls('mk-opt-state', on && 'on') }, state)];
+  const who = h('section', { class: 'mk-box' }, h('h4', {}, 'Opponent'),
+    h('div', { class: 'mk-form' }, txt(bp, A, [...ep, 'name'], { label: 'Battle name' }), txt(bp, A, [...ep, 'opponent'], { label: 'Opponent' }), txt(bp, A, [...ep, 'portrait'], { label: 'Portrait (emoji)' }),
+      sel(bp, A, [...ep, 'deck'], deckOpts, { label: 'Their deck' }), sel(bp, A, [...ep, 'ai'], AI_LEVELS, { label: 'AI' }), sel(bp, A, [...ep, 'tier'], tierOpts, { label: 'Tier', map: Number }),
+      sel(bp, A, [...ep, 'playerDeck'], [['', "the player's own deck"], ...deckOpts], { label: 'Player fights with', map: (v) => v || undefined }), chk(bp, A, [...ep, 'repeatable'], 'Can be replayed')),
+    h('div', { class: 'mk-row' }, h('button', { class: 'cta small', 'data-act': 'mk-play-battle', onclick: () => A.mkPlayBattle(en.id) }, '▶ Playtest this battle'),
+      h('button', { class: 'ghost small mk-del', onclick: () => A.mkEdit((b: Blueprint) => { const c2 = b.economy!.campaign!; const [gone] = c2.encounters.splice(ei, 1); for (const e of c2.encounters) e.requires = e.requires?.filter((r) => r !== gone.id); }), 'aria-label': 'Remove battle' }, '🗑 Remove battle')));
+  const pay = h('section', { class: 'mk-box' }, h('h4', {}, 'Rewards'),
+    moneyTable(bp, A, [[[...ep, 'first'], 'First win'], [[...ep, 'repeat'], 'Each replay win'], [[...ep, 'loss'], 'A loss']]),
+    cardPicker(bp, A, [...ep, 'cards'], 'First win: cards'), cardPicker(bp, A, [...ep, 'choose'], 'First win: choose one of'),
+    packs.length > 0 && h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, 'Packs on the first win:'), packs.map((p) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!en.packs?.includes(p.id),
+      onchange: (e: Event) => setEn((t) => { const on = (e.target as HTMLInputElement).checked; t.packs = on ? [...(t.packs ?? []), p.id] : (t.packs ?? []).filter((q) => q !== p.id); }) }), p.name))));
+  const unlock = camp.encounters.length + (camp.runs?.length ?? 0) > 1 && fold(`b:${en.id}:gates`, false, opt('🔒', 'Unlocking', gated ? `after ${gated} battle${gated > 1 ? 's' : ''}` : 'open from the start', gated > 0), 'mk-opt mk-wide',
+    gateRow(bp, A, ep, 'requires', 'Unlocked after beating all of:', en.id), gateRow(bp, A, ep, 'requiresAny', 'Or after any one of:', en.id), gateRow(bp, A, ep, 'excludes', 'Closes for good if you beat (pick a path):', en.id));
+  const bonus = fold(`b:${en.id}:bonus`, false, opt('⭐', 'Bonus objective', en.bonus ? `${[en.bonus.turns && `≤${en.bonus.turns} turns`, en.bonus.life && `${en.bonus.life}+ life`].filter(Boolean).join(', ') || 'any win'}${sumMoney(bp, en.bonus.reward) ? ` → ${sumMoney(bp, en.bonus.reward)}` : ''}` : 'off', !!en.bonus), 'mk-opt',
+    h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!en.bonus, 'data-act': 'mk-bonus', onchange: (e: Event) => setEn((t, b) => { if ((e.target as HTMLInputElement).checked) t.bonus = { turns: 8, reward: { [b.economy!.currencies[0].id]: 25 } }; else delete t.bonus; }) }), 'Pay a one-time bonus for a strong win'),
+    en.bonus && h('div', { class: 'mk-form' }, num(bp, A, [...ep, 'bonus', 'turns'], { label: 'Win within turns (0 = any)', min: 0, max: 99 }), life && num(bp, A, [...ep, 'bonus', 'life'], { label: 'With at least life (0 = any)', min: 0, max: 100000 })),
+    en.bonus && moneyTable(bp, A, [[[...ep, 'bonus', 'reward'], 'Bonus']]));
+  const twists = fold(`b:${en.id}:twists`, false, opt('🎲', 'Twists at the start', twistN ? `${twistN} set` : 'none', twistN > 0), 'mk-opt',
+    h('div', { class: 'mk-form' },
+      life && num(bp, A, [...ep, 'twists', 'oppLife'], { label: 'Opponent extra life', min: -1000, max: 100000 }), life && num(bp, A, [...ep, 'twists', 'myLife'], { label: 'Your extra life (− = handicap)', min: -1000, max: 100000 }),
+      num(bp, A, [...ep, 'twists', 'oppCards'], { label: 'Opponent extra cards', min: 0, max: 10 }), num(bp, A, [...ep, 'twists', 'myCards'], { label: 'Your extra cards', min: 0, max: 10 }),
+      sel(bp, A, [...ep, 'twists', 'oppUnit'], [['', 'none'], ...unitOpts(bp)], { label: 'Opponent starts with', map: (v) => v || undefined }),
+      sel(bp, A, [...ep, 'twists', 'myUnit'], [['', 'none'], ...unitOpts(bp)], { label: 'You start with', map: (v) => v || undefined })));
+  const boss = fold(`b:${en.id}:boss`, false, opt('👑', 'Boss phase', en.boss ? `${en.boss.at === 'life' ? `at ${en.boss.n} life` : `from turn ${en.boss.n}`}` : 'off', !!en.boss), 'mk-opt',
+    h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!en.boss, 'data-act': 'mk-boss', onchange: (e: Event) => setEn((t, b) => { if ((e.target as HTMLInputElement).checked) t.boss = { at: b.win.life > 0 ? 'life' : 'turn', n: b.win.life > 0 ? Math.max(1, Math.round(b.win.life / 2)) : 5, say: 'Now I am angry!', aggressive: true }; else delete t.boss; }) }), 'The opponent changes partway through'),
+    en.boss && h('div', { class: 'mk-form' }, sel(bp, A, [...ep, 'boss', 'at'], life ? [['life', 'when its life drops to'], ['turn', 'from turn']] : [['turn', 'from turn']], { label: 'Starts' }), num(bp, A, [...ep, 'boss', 'n'], { label: 'N', min: 1, max: 100000 }),
+      sel(bp, A, [...ep, 'boss', 'summon'], [['', 'no summon'], ...unitOpts(bp)], { label: 'Summons', map: (v) => v || undefined }), chk(bp, A, [...ep, 'boss', 'aggressive'], 'Fights harder (attacks more)')),
+    en.boss && txt(bp, A, [...ep, 'boss', 'say'], { label: 'It says', wide: true }));
+  const talk = fold(`b:${en.id}:talk`, false, opt('💬', 'Dialogue', lines ? `${lines} line${lines > 1 ? 's' : ''}` : 'none', lines > 0), 'mk-opt mk-wide',
+    h('div', { class: 'mk-lines-grid' }, linesEditor(bp, A, [...ep, 'before'], 'Before the battle', en.opponent), linesEditor(bp, A, [...ep, 'win'], 'After a win', en.opponent), linesEditor(bp, A, [...ep, 'lose'], 'After a loss', en.opponent)));
+  const d = fold(`b:${en.id}`, ei === camp.encounters.length - 1,
+    [`${en.portrait ?? '⚔'} ${en.name} — vs ${en.opponent} (tier ${en.tier}${gated ? `, after ${gated} win${gated > 1 ? 's' : ''}` : ''})`], 'mk-sub mk-battle',
+    h('div', { class: 'mk-bgrid' }, who, pay), h('div', { class: 'mk-opts' }, unlock, bonus, twists, boss, talk));
+  d.dataset.battle = en.id;
+  return d;
+}
 /** The stuck-player check, shown in the station. */
 function economyCheck(bp: Blueprint) {
   const iss = economyIssues(bp);
@@ -1273,7 +1335,7 @@ function runsPanel(bp: Blueprint, A: any) {
   const tierOpts = camp.tiers.map((t, i) => [String(i + 1), `${i + 1}. ${t}`] as [string, string]);
   const encOpts = camp.encounters.map((e) => [e.id, e.name] as [string, string]);
   return panel('Battle runs', hint('A run is a series of battles that must be won in a row with the same deck; a loss starts it over. Its battles are only played through the run. Rewards are paid when the whole run is won.'),
-    runs.map((r, ri) => { const rp: Path = ['economy', 'campaign', 'runs', ri]; return h('details', { class: 'mk-sub mk-run', open: ri === runs.length - 1, 'data-run': r.id }, h('summary', {}, `🏁 ${r.name} — ${r.battles.length} battles in a row`),
+    runs.map((r, ri) => { const rp: Path = ['economy', 'campaign', 'runs', ri]; const d = fold(`r:${r.id}`, ri === runs.length - 1, [`🏁 ${r.name} — ${r.battles.length} battles in a row`], 'mk-sub mk-run',
       row(txt(bp, A, [...rp, 'name'], { label: 'Run name' }), txt(bp, A, [...rp, 'portrait'], { label: 'Icon' }), sel(bp, A, [...rp, 'tier'], tierOpts, { label: 'Tier', map: Number }),
         h('button', { class: 'x', onclick: () => A.mkEdit((b: Blueprint) => { b.economy!.campaign!.runs!.splice(ri, 1); }), 'aria-label': 'Remove run' }, '🗑')),
       h('ol', { class: 'mk-run-list' }, r.battles.map((bid, bi) => h('li', {}, camp.encounters.find((e) => e.id === bid)?.name ?? bid,
@@ -1284,7 +1346,7 @@ function runsPanel(bp: Blueprint, A: any) {
       gateRow(bp, A, rp, 'requires', 'Unlocked after beating:', r.id), gateRow(bp, A, rp, 'requiresAny', 'Or after any one of:', r.id),
       h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, 'Run reward (first):'), eco.currencies.map((c) => num(bp, A, [...rp, 'first', c.id], { label: `${c.icon ?? ''} ${c.name}`, min: 0, max: 100000 }))),
       h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, 'Each later run:'), eco.currencies.map((c) => num(bp, A, [...rp, 'repeat', c.id], { label: `${c.icon ?? ''} ${c.name}`, min: 0, max: 100000 }))),
-      linesEditor(bp, A, [...rp, 'before'], 'Before the run', 'Narrator'), linesEditor(bp, A, [...rp, 'win'], 'After winning the run', 'Narrator'), linesEditor(bp, A, [...rp, 'lose'], 'When the run is lost', 'Narrator')); }),
+      linesEditor(bp, A, [...rp, 'before'], 'Before the run', 'Narrator'), linesEditor(bp, A, [...rp, 'win'], 'After winning the run', 'Narrator'), linesEditor(bp, A, [...rp, 'lose'], 'When the run is lost', 'Narrator')); d.dataset.run = r.id; return d; }),
     h('button', { 'data-act': 'mk-add-run', onclick: () => A.mkEdit((b: Blueprint) => { const c2 = b.economy!.campaign!; const list = (c2.runs ??= []);
       list.push({ id: nextId('run', [...list.map((q) => q.id), ...c2.encounters.map((e) => e.id)]), name: 'The Gauntlet', portrait: '🏁', battles: [], tier: c2.tiers.length, first: { [b.economy!.currencies[0].id]: 150 }, repeat: { [b.economy!.currencies[0].id]: 30 },
         before: [{ speaker: 'Narrator', text: 'Win them all in a row, with one deck. Lose once and you start over.' }] }); }, 'campaign') }, '+ Battle run'));
@@ -1295,8 +1357,6 @@ function campaignView(bp: Blueprint, A: any) {
   const eco = bp.economy!, camp = eco.campaign!;
   const deckOpts = bp.decks.map((d) => [d.id, d.name] as [string, string]);
   const tierOpts = camp.tiers.map((t, i) => [String(i + 1), `${i + 1}. ${t}`] as [string, string]);
-  const packs = eco.shop?.boosters ?? [];
-  const coinRow = (path: Path, label: string) => h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, label), eco.currencies.map((c) => num(bp, A, [...path, c.id], { label: `${c.icon ?? ''} ${c.name}`, min: 0, max: 100000 })));
   return [head,
     panel('Story', row(txt(bp, A, ['economy', 'campaign', 'name'], { label: 'Campaign name', wide: true })), linesEditor(bp, A, ['economy', 'campaign', 'intro'], 'Opening dialogue', 'Narrator')),
     ...(shopOn(bp) ? [] : economyBasics(bp, A)),
@@ -1307,33 +1367,7 @@ function campaignView(bp: Blueprint, A: any) {
     runsPanel(bp, A),
     economyCheck(bp),
     panel('Battles', hint('Opponents play a deck you designed in Decks. Rewards are paid in each currency: a first win, each replay win, and even a loss.'),
-      camp.encounters.map((en, ei) => { const ep: Path = ['economy', 'campaign', 'encounters', ei]; return h('details', { class: 'mk-sub mk-battle', open: ei === camp.encounters.length - 1, 'data-battle': en.id },
-        h('summary', {}, `${en.portrait ?? '⚔'} ${en.name} — vs ${en.opponent} (tier ${en.tier}${en.requires?.length ? `, after ${en.requires.length} win${en.requires.length > 1 ? 's' : ''}` : ''})`),
-        row(txt(bp, A, [...ep, 'name'], { label: 'Battle name' }), txt(bp, A, [...ep, 'opponent'], { label: 'Opponent' }), txt(bp, A, [...ep, 'portrait'], { label: 'Portrait (emoji)' }),
-          h('button', { class: 'x', onclick: () => A.mkEdit((b: Blueprint) => { const c2 = b.economy!.campaign!; const [gone] = c2.encounters.splice(ei, 1); for (const e of c2.encounters) e.requires = e.requires?.filter((r) => r !== gone.id); }), 'aria-label': 'Remove battle' }, '🗑')),
-        row(sel(bp, A, [...ep, 'deck'], deckOpts, { label: 'Their deck' }), sel(bp, A, [...ep, 'ai'], AI_LEVELS, { label: 'AI' }),
-          sel(bp, A, [...ep, 'tier'], tierOpts, { label: 'Tier', map: Number }), chk(bp, A, [...ep, 'repeatable'], 'Can be replayed')),
-        camp.encounters.length > 1 && h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, 'Unlocked after beating:'), camp.encounters.filter((o) => o.id !== en.id).map((o) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!en.requires?.includes(o.id),
-          onchange: (e: Event) => A.mkEdit((b: Blueprint) => { const t = b.economy!.campaign!.encounters[ei]; const on = (e.target as HTMLInputElement).checked; t.requires = on ? [...new Set([...(t.requires ?? []), o.id])] : (t.requires ?? []).filter((r) => r !== o.id); }) }), o.name))),
-        gateRow(bp, A, ep, 'requiresAny', 'Or unlocked by any one of:', en.id), gateRow(bp, A, ep, 'excludes', 'Closes for good if you beat (pick a path):', en.id),
-        row(sel(bp, A, [...ep, 'playerDeck'], [['', "the player's own deck"], ...deckOpts], { label: 'Player fights with', map: (v) => v || undefined }),
-          h('button', { class: 'cta small', 'data-act': 'mk-play-battle', onclick: () => A.mkPlayBattle(en.id) }, '▶ Playtest this battle')),
-        coinRow([...ep, 'first'], 'First win:'), coinRow([...ep, 'repeat'], 'Each replay win:'), coinRow([...ep, 'loss'], 'A loss:'),
-        cardPicker(bp, A, [...ep, 'cards'], 'First win: cards'), cardPicker(bp, A, [...ep, 'choose'], 'First win: choose one of'),
-        h('div', { class: 'mk-sub' }, h('strong', {}, 'Bonus objective (paid once)'), row(num(bp, A, [...ep, 'bonus', 'turns'], { label: 'Win within turns (0 = any)', min: 0, max: 99 }),
-          bp.win.life > 0 && num(bp, A, [...ep, 'bonus', 'life'], { label: 'With at least life (0 = any)', min: 0, max: 100000 })), coinRow([...ep, 'bonus', 'reward'], 'Bonus:')),
-        h('div', { class: 'mk-sub' }, h('strong', {}, 'Twists at the start'), row(
-          bp.win.life > 0 && num(bp, A, [...ep, 'twists', 'oppLife'], { label: 'Opponent extra life', min: -1000, max: 100000 }), bp.win.life > 0 && num(bp, A, [...ep, 'twists', 'myLife'], { label: 'Your extra life (− = handicap)', min: -1000, max: 100000 }),
-          num(bp, A, [...ep, 'twists', 'oppCards'], { label: 'Opponent extra cards', min: 0, max: 10 }), num(bp, A, [...ep, 'twists', 'myCards'], { label: 'Your extra cards', min: 0, max: 10 }),
-          sel(bp, A, [...ep, 'twists', 'oppUnit'], [['', 'none'], ...unitOpts(bp)], { label: 'Opponent starts with', map: (v) => v || undefined }),
-          sel(bp, A, [...ep, 'twists', 'myUnit'], [['', 'none'], ...unitOpts(bp)], { label: 'You start with', map: (v) => v || undefined }))),
-        h('div', { class: 'mk-sub' }, h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!en.boss, onchange: (e: Event) => A.mkEdit((b: Blueprint) => { const t = b.economy!.campaign!.encounters[ei]; if ((e.target as HTMLInputElement).checked) t.boss = { at: b.win.life > 0 ? 'life' : 'turn', n: b.win.life > 0 ? Math.max(1, Math.round(b.win.life / 2)) : 5, say: 'Now I am angry!', aggressive: true }; else delete t.boss; }) }), h('strong', {}, 'Boss phase')),
-          en.boss && row(sel(bp, A, [...ep, 'boss', 'at'], bp.win.life > 0 ? [['life', 'when its life drops to'], ['turn', 'from turn']] : [['turn', 'from turn']], { label: 'Starts' }), num(bp, A, [...ep, 'boss', 'n'], { label: 'N', min: 1, max: 100000 }),
-            txt(bp, A, [...ep, 'boss', 'say'], { label: 'It says', wide: true }), chk(bp, A, [...ep, 'boss', 'aggressive'], 'Fights harder (attacks more)'),
-            sel(bp, A, [...ep, 'boss', 'summon'], [['', 'no summon'], ...unitOpts(bp)], { label: 'Summons', map: (v) => v || undefined }))),
-        packs.length > 0 && h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, 'Packs on the first win:'), packs.map((p) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!en.packs?.includes(p.id),
-          onchange: (e: Event) => A.mkEdit((b: Blueprint) => { const t = b.economy!.campaign!.encounters[ei]; const on = (e.target as HTMLInputElement).checked; t.packs = on ? [...(t.packs ?? []), p.id] : (t.packs ?? []).filter((q) => q !== p.id); }) }), p.name))),
-        linesEditor(bp, A, [...ep, 'before'], 'Before the battle', en.opponent), linesEditor(bp, A, [...ep, 'win'], 'After a win', en.opponent), linesEditor(bp, A, [...ep, 'lose'], 'After a loss', en.opponent)); }),
+      camp.encounters.map((en, ei) => battleEditor(bp, A, en, ei, deckOpts, tierOpts)),
       h('button', { 'data-act': 'mk-add-battle', onclick: () => A.mkEdit((b: Blueprint) => { const c2 = b.economy!.campaign!; const id = nextId('battle', c2.encounters.map((e) => e.id));
         const prev = c2.encounters[c2.encounters.length - 1];
         c2.encounters.push({ id, name: `Battle ${c2.encounters.length + 1}`, opponent: 'A Challenger', portrait: '⚔', deck: b.decks[c2.encounters.length % Math.max(1, b.decks.length)]?.id ?? '', ai: 'heuristic', tier: prev?.tier ?? 1,

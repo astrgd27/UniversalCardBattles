@@ -72,6 +72,11 @@ try {
   ok((await page.locator('.mk-battle').count()) === 5, 'campaign example has five battles');
   ok(await page.isVisible('[data-check=ok]'), 'the stuck-player check passes on the example');
   ok((await page.locator('.mk-run').count()) === 1, 'the example has a battle run');
+  ok(!(await page.isVisible('.mk-battle[open] [data-act=mk-boss]')), 'boss phase is folded away until opened');
+  await page.click('.mk-battle[open] [data-fold$=":boss"] > summary');
+  await page.click('.mk-battle[open] [data-act=mk-boss]');
+  ok(await page.isVisible('.mk-battle[open] [data-fold$=":boss"][open] .mk-opt-state.on'), 'boss phase opens, turns on and stays open after the edit');
+  await page.click('.mk-battle[open] [data-act=mk-boss]');
   await page.click('.mk-battle[open] [data-act=mk-play-battle]');
   ok(await page.isVisible('.versus'), 'playtest a single battle from the Workshop');
   await page.click('[data-act=mk-back]');

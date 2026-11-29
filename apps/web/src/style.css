@@ -1057,3 +1057,31 @@ svg.sel-arrows { color: var(--accent2); }
 }
 .more-filters { margin: 4px 0; } .more-filters summary { cursor: pointer; font-size: 13px; opacity: .8; }
 .db .searchbar .facets { margin-top: 6px; }
+/* campaign battle editor */
+.mk-bgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; align-items: start; }
+.mk-box { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); min-width: 0; }
+.mk-box h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.mk-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 10px; align-items: end; }
+.mk-form .fld input, .mk-form .fld select { width: 100%; box-sizing: border-box; }
+.mk-form .chk { padding-bottom: 8px; }
+.mk-money { border-collapse: collapse; }
+.mk-money th { font-size: 12px; font-weight: 600; color: var(--muted); text-align: left; padding: 2px 10px 2px 0; white-space: nowrap; }
+.mk-money td { padding: 2px 8px 2px 0; }
+.mk-money input { width: 92px; }
+.mk-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 10px; align-items: start; margin-top: 4px; }
+.mk-opts:empty { display: none; }
+.mk-opt { border: 1px dashed var(--line); border-radius: 12px; padding: 8px 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.mk-opt[open] { border-style: solid; background: var(--bg2); }
+.mk-opt > summary { cursor: pointer; display: flex; justify-content: space-between; gap: 10px; font-weight: 600; list-style: none; }
+.mk-opt > summary::-webkit-details-marker { display: none; }
+.mk-opt > summary::after { content: '▸'; color: var(--muted); } .mk-opt[open] > summary::after { content: '▾'; }
+.mk-opt > summary > span:first-child { flex: 1; }
+.mk-opt-state { font-weight: 400; font-size: 13px; color: var(--muted); } .mk-opt-state.on { color: var(--accent2); }
+.mk-opt[open] > :not(summary) { margin-top: 2px; }
+.mk-wide { grid-column: 1 / -1; }
+.mk-lines-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; align-items: start; }
+.mk-del { margin-left: auto; }
+.mk-battle > .mk-bgrid { margin-top: 8px; }
+.mk-opt { align-items: stretch; } .mk-opt > summary { width: 100%; box-sizing: border-box; }
+.mk-del { font-size: 13px; padding: 6px 10px; }
+.mk-box > .mk-row:last-child { align-items: center; }
