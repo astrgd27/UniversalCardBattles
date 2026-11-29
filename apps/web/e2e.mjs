@@ -124,7 +124,7 @@ try {
     await page.click(`[data-recipe=${r}]`);
     ok(await page.isVisible('.mk-bugs.good'), `still builds after recipe ${r} (${await page.textContent('.mk-bugs')})`);
   }
-  const nCards = async () => { await page.click('[data-station=cards]'); return page.$$eval('.mk-grid .card', (c) => c.length); };
+  const nCards = async () => { await page.click('[data-station=cards]'); return parseInt(await page.textContent('.mk-cards .sl-count'), 10); };
   const cardsBefore = await nCards();
   await page.click('[data-station=shelf]');
   await page.click('[data-recipe=traps]');
@@ -151,11 +151,12 @@ try {
   await page.click('[data-menu=remix]');
   ok(await page.isVisible('.mk-bugs.good'), `Generation Wars remix builds in the Workshop (${await page.textContent('.mk-bugs').catch(() => '')})`);
   await page.click('[data-station=cards]');
-  ok(await page.$$eval('.mk-grid .card', (c) => c.length) >= 60, 'remix has all the cards');
-  await page.fill('.mk-search', 'rune');
+  ok(parseInt(await page.textContent('.mk-cards .sl-count'), 10) >= 60, 'remix has all the cards');
+  ok((await page.$$eval('.mk-grid .card', (c) => c.length)) <= 48 && await page.isVisible('.mk-cards [data-act=sl-next]'), 'the card list is paged');
+  await page.fill('.mk-cards .sl-search', 'rune');
   const found = await page.$$eval('.mk-grid .card', (c) => c.length);
   ok(found > 0 && found < 60, `card search narrows the list (${found})`);
-  await page.fill('.mk-search', '');
+  await page.fill('.mk-cards .sl-search', '');
   await page.click('text=← Projects');
   await page.click('text=← Library');
 

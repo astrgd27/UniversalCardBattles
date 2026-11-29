@@ -26,7 +26,8 @@
     "e2e": "npm run -s build -- --logLevel warn && node apps/web/e2e.mjs",
     "tourney": "node packages/test-harness/src/tourney.ts",
     "bench": "node packages/test-harness/src/bench.ts",
-    "modules": "node packages/test-harness/src/modules.ts"
+    "modules": "node packages/test-harness/src/modules.ts",
+    "stress": "node packages/test-harness/src/stress.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",

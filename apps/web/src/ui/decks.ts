@@ -1,6 +1,7 @@
 // Deckbuilder and card gallery: game-aware search with facet chips, sorting, live legality, stats, sample hands,
 // text import/export. Legality always comes from the engine's deckErrors (the game's own format rules).
 import type { CardDef, Deck, Mod } from '#engine';
+import { pager } from './scale.ts';
 import { deckErrors } from '#engine';
 import { ownedErrors } from '#campaign';
 import { campaign, customDecks, dbState, sections, type UI } from '../main.ts';
@@ -198,8 +199,10 @@ export function gallery(ui: UI, A: any) {
   const big = ui.gallery ? m.card.get(ui.gallery) : null;
   return h('div', { class: 'screen gallery', style: themeStyle(m) },
     topnav([m.manifest.displayName, () => A.go('home')], 'Card gallery'),
-    h('div', { class: 'gallery-search' }, searchBar(ui, A, m.cards, cards.length)),
-    h('div', { class: 'grid roomy' }, cards.map((c) => cardFace(m, c.id, { size: 'md', onclick: () => A.enlarge(c.id) }))),
+    h('div', { class: 'gallery-search' }, searchBar(ui, A, m.cards, cards.length, m.cards.length > 60)),
+    ((key) => { const P = pager(key, cards, 60); return [P.bar && h('div', { class: 'gallery-search' }, P.bar),
+      h('div', { class: 'grid roomy' }, P.page.map((c) => cardFace(m, c.id, { size: 'md', onclick: () => A.enlarge(c.id) }))),
+      P.bar && h('div', { class: 'gallery-search' }, pager(key, cards, 60).bar)]; })(`gallery:${ui.filter}:${ui.sort}`),
     big && h('div', { class: 'overlay', onclick: () => A.enlarge(null) },
       h('div', { class: 'enlarged', onclick: (ev: Event) => ev.stopPropagation() }, cardFace(m, big.id, { size: 'lg' }),
         h('p', { class: 'muted' }, `Template: ${templateFor(m, big).label}`),

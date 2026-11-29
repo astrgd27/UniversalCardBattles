@@ -140,3 +140,4 @@ export { USAGE } from './usage.ts';
 export { balanceReport, cardValue, effectValue, abilityValue, setCardCost } from './balance.ts';
 export type { BalanceNote, PlayStat } from './balance.ts';
 export { compileEconomy, starterEconomy, slotPool, slotOdds, setsOf, rarityFromCost, shopOn, campaignOn, economyIssues } from './economy.ts';
+export { stressBlueprint, FULL_TCG, type StressSize } from './stress.ts';

@@ -1,10 +1,11 @@
 // Campaign screens: map, encounter (dialogue + deck choice), reward, shop (with pack reveal).
 import type { Campaign, Line, Reward } from '#campaign';
+import { foldBox, searchList } from './scale.ts';
 import { balance, craftPrice, currenciesOf, hasEncounters, itemBlocked, mainCurrency, nodeState, ownedErrors, priceOf, runOf, type Profile } from '#campaign';
 import { assetUrl } from '../modules.ts';
 import { deckErrors } from '#engine';
 import { campaign, profileBackups, type UI } from '../main.ts';
-import { cardFace, cls, emblem, h, select, themeStyle, topnav } from './kit.ts';
+import { cardFace, cls, emblem, h, select, themeStyle, title, topnav } from './kit.ts';
 
 /** The wallet: every currency the campaign uses, with its icon. */
 const money = (c: Campaign, p: Profile) => h('span', { class: 'money wallet', 'aria-label': 'Your currencies' },
@@ -53,8 +54,11 @@ export function campaignScreen(ui: UI, A: any) {
     p.run && c.runs?.[p.run.id] && h('div', { class: 'run-banner', 'data-run-banner': p.run.id }, `🏁 ${c.runs[p.run.id].name}: battle ${p.run.i + 1} of ${c.runs[p.run.id].battles.length} with ${p.run.deck}`,
       h('button', { class: 'cta small', onclick: () => A.openRun(p.run!.id) }, 'Continue the run')),
     saveTools(A),
-    c.chapters.map((ch) => h('section', { class: 'chapter' },
-      h('h3', {}, ch.name),
+    (() => { const next = c.chapters.flatMap((ch) => ch.nodes).find((id) => nodeState(c, p, id) === 'open' && !p.wins[id]);
+      return next && c.chapters.length > 3 && h('div', { class: 'camp-actions' }, h('button', { class: 'cta small', 'data-act': 'next-battle', onclick: () => (c.runs?.[next] ? A.openRun(next) : A.openEncounter(next)) },
+        `▶ Next: ${c.encounters[next]?.name ?? c.runs?.[next]?.name ?? next}`)); })(),
+    c.chapters.map((ch, ci) => { const st = ch.nodes.map((id) => nodeState(c, p, id)); const won = st.filter((x) => x === 'won').length; const open = st.filter((x) => x === 'open').length;
+      return foldBox(`chapter:${ci}`, c.chapters.length <= 3 || open > 0, [h('span', { class: 'ch-name' }, ch.name), h('span', { class: 'ch-prog muted' }, `${won}/${ch.nodes.length} won${open ? ` · ${open} available` : st.every((x) => x === 'locked') ? ' · locked' : ''}`)], 'chapter', () =>
       h('div', { class: 'path' }, ch.nodes.map((id, i) => {
         const run = c.runs?.[id];
         const en = c.encounters[id] ?? { name: run!.name, opponent: `${run!.battles.length} battles in a row`, portrait: run!.portrait ?? '🏁' };
@@ -65,7 +69,7 @@ export function campaignScreen(ui: UI, A: any) {
             h('span', { class: 'node-name' }, en.name),
             h('span', { class: 'muted' }, en.opponent),
             h('span', { class: 'node-state' }, st === 'won' ? `✓ Won ×${p.wins[id]}` : st === 'open' ? 'Available' : 'Locked'))];
-      })))));
+      }))); }));
 }
 
 function rewardChips(c: Campaign, r: Reward | undefined, m: any) {
@@ -184,7 +188,7 @@ export function shopScreen(ui: UI, A: any) {
     saveTools(A),
     c.craft && h('div', { class: 'seg shop-tabs', role: 'tablist' }, (['buy', 'craft'] as const).map((t) => h('button', { class: cls((ui.shopTab ?? 'buy') === t && 'on'), role: 'tab', 'data-tab': t, onclick: () => A.setShopTab(t) }, t === 'buy' ? 'Buy' : 'Craft cards'))),
     c.craft && ui.shopTab === 'craft' ? craftTab(ui, A, c, p) :
-    h('div', { class: 'shop-grid' }, (c.shop ?? []).map((it) => {
+    ((L) => [L.bar && h('div', { class: 'shop-bar' }, L.bar), h('div', { class: 'shop-grid' }, L.page.map((it) => {
       const left = it.stock === undefined ? null : it.stock - (p.bought[it.id] ?? 0);
       const why = itemBlocked(c, p, it);
       const art = assetUrl(m.manifest.moduleId, it.art, it.booster ? `assets/packs/${it.booster}` : it.deck ? `assets/decks/${it.deck}` : undefined);
@@ -212,7 +216,10 @@ export function shopScreen(ui: UI, A: any) {
         left !== null && it.price > 0 && h('div', { class: 'muted' }, left > 0 ? `${left} left` : 'Sold out'),
         left === null && h('div', { class: 'muted' }, 'Buy as often as you like'),
         h('button', { class: 'cta small', disabled: !!why, 'data-buy': it.id, onclick: () => A.buyItem(it.id) }, why ?? (priceOf(it, p) === 0 ? 'Claim' : 'Buy')));
-    })),
+    }))])(searchList('shop', c.shop ?? [], { noun: 'items', per: 24, text: (it) => `${it.name} ${it.text ?? ''} ${it.badge ?? ''} ${it.group ?? ''}`,
+      filters: [{ id: 'kind', label: 'Show', options: [['', 'Everything'], ['booster', 'Booster packs'], ['deck', 'Decks'], ['card', 'Single cards'], ['bundle', 'Bundles']],
+        test: (it, v) => (v === 'booster' ? !!it.booster && !it.bundle : v === 'deck' ? !!it.deck : v === 'bundle' ? !!it.bundle : v === 'card' ? !!it.card : true) },
+      { id: 'can', label: 'Availability', options: [['', 'Any'], ['now', 'Can buy now'], ['locked', 'Locked or sold out']], test: (it, v) => (v === 'now' ? !itemBlocked(c, p, it) : !!itemBlocked(c, p, it)) }] })),
     ui.reveal && h('div', { class: 'overlay', role: 'dialog', 'aria-modal': 'true' },
       h('div', { class: 'panel-pop wide' }, h('h2', {}, 'You got'),
         h('div', { class: 'grid reveal' }, ui.reveal.map((x, i) => h('div', { class: 'flip', style: `animation-delay:${i * 120}ms` }, cardFace(m, x, { size: 'md' })))),
@@ -222,11 +229,15 @@ export function shopScreen(ui: UI, A: any) {
 /** Crafting: make a copy of any collectible card for its price (by rarity). */
 function craftTab(ui: UI, A: any, c: Campaign, p: Profile) {
   const m = ui.mod!;
-  const q = (ui.craftQ ?? '').toLowerCase();
-  const cards = m.cards.filter((k: any) => !['token', 'leader'].includes(k.role) && craftPrice(c, k.id) !== null && (!q || k.name.toLowerCase().includes(q))).slice(0, 60);
+  const all = m.cards.filter((k: any) => !['token', 'leader'].includes(k.role) && craftPrice(c, k.id) !== null);
   const cn = coinName(c, c.craft!.currency);
-  return h('div', { class: 'craft' }, h('input', { type: 'search', placeholder: 'Find a card…', value: ui.craftQ ?? '', 'aria-label': 'Find a card', oninput: (e: Event) => A.setCraftQ((e.target as HTMLInputElement).value) }),
-    h('div', { class: 'shop-grid' }, cards.map((k: any) => { const price = craftPrice(c, k.id)!; const own = p.collection[k.id] ?? 0; const full = !!c.dupes && own >= c.dupes.max;
+  const types = [...new Set(all.map((k: any) => k.type as string))].sort();
+  const L = searchList('craft', all, { noun: 'cards', per: 30, always: true, text: (k: any) => `${k.name} ${k.type} ${k.text ?? ''}`,
+    filters: [{ id: 'rarity', label: 'Rarity', options: [['', 'Any rarity'], ['common', 'Common'], ['uncommon', 'Uncommon'], ['rare', 'Rare'], ['mythic', 'Mythic']], test: (k: any, v) => (k.rarity ?? 'common') === v },
+      { id: 'type', label: 'Type', options: [['', 'Any type'], ...types.map((t) => [t, title(t)] as [string, string])], test: (k: any, v) => k.type === v },
+      { id: 'own', label: 'Owned', options: [['', 'Owned or not'], ['no', "Cards I don't own"], ['yes', 'Cards I own']], test: (k: any, v) => ((p.collection[k.id] ?? 0) > 0) === (v === 'yes') }] });
+  return h('div', { class: 'craft' }, L.bar,
+    h('div', { class: 'shop-grid' }, L.page.map((k: any) => { const price = craftPrice(c, k.id)!; const own = p.collection[k.id] ?? 0; const full = !!c.dupes && own >= c.dupes.max;
       return h('div', { class: 'shop-item', 'data-craft': k.id }, cardFace(m, k.id, { size: 'md' }), h('div', { class: 'muted' }, `You own ${own}`), h('div', { class: 'price' }, `${cn.icon} ${price}`),
         h('button', { class: 'cta small', disabled: full || balance(c, p, c.craft!.currency) < price, onclick: () => A.craftCard(k.id) }, full ? 'At the limit' : 'Craft')); })));
 }

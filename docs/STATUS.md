@@ -583,6 +583,38 @@ A survey of about 30 published TCG rulebooks (`docs/COVERAGE.md`, second table) 
 - Workshop: `stationFlow` puts runs of small panels into up to 3 columns. Shop items, packs and runs tile across the width. Currencies are compact rows. The rulebook flows in columns. Script Lab editors sit side by side.
 - Battle and run editors use reward tables and fold-outs (unlocking, bonus, twists, boss, dialogue).
 
+## Done: scale pass (full-size TCGs)
+- Stress game (`stressBlueprint`, `npm run -s stress`, `stress.test.ts`): 2,000 cards, 150 keywords, 80 tribes, 12 sets, 40 decks, 300 battles in 15 tiers, 30 runs, 20 packs and 60 shop items. It builds in about 0.2s.
+- Before → after render times with that game:
+
+  | Screen | Before | After |
+  |---|---|---|
+  | Cards station | 51s | 0.28s |
+  | Campaign station | 28s (2.9M DOM nodes: a checkbox per battle per battle) | 0.09s |
+  | Decks station | 5.8s | 0.14s |
+  | Shop station | 18k checkboxes | 0.12s |
+  | Keywords station | 12k nodes | 0.09s |
+  | Gallery | 64s | 0.25s |
+
+- Shared helpers in `ui/scale.ts`: `searchList`, `pickMany` / `pickOne` (searchable, can create new values), `pager`, `capped`, `foldBox`. Workshop `fold()` bodies are lazy.
+- Workshop:
+  - Cards: search; filters for type, color, set, rarity, cost, trait and keyword; sort; paging; and bulk edit of every matching card (rarity, color, set, ± trait, ± keyword, delete).
+  - Card editor: a keyword picker when a game has many keywords, a trait (tribe) picker that can create new traits, and an evolves-from picker.
+  - Decks: a paged, searchable pool beside the deck's own list. A deck picker replaces the deck tabs when there are more than 8 decks. The leader is chosen with a picker.
+  - Keywords: a searchable list of fold-outs (rule filter, "most used" sort, usage count).
+  - Shop: searchable lists of packs and items (filter by what each sells). Pickers for item locks, item cards and starting decks. The likelihood table is paged.
+  - Campaign:
+    - Battles: search, tier and AI filters, sort, paging, and lazy fold-outs.
+    - Runs: an ordered battle picker.
+    - Unlock gates, packs, card rewards, twists and the boss summon all use pickers.
+    - Tiers are compact. The stuck-player check and the Checks panel are capped.
+  - Mechanics Shelf: search, plus a filter for in my game / fits / not in my game.
+- Game:
+  - Gallery: paged.
+  - Shop: search and filters (what it sells, can buy now), paged.
+  - Crafting: search and filters (rarity, type, owned) over every card. It was capped at 60 before.
+  - Campaign map: chapters fold, showing won/available counts, with a "Next" shortcut.
+
 ## Possible next steps
 - NIGHTFALL: the remaining art; human playtests to confirm the AI-tuned numbers.
 - Shadow Earth: card art prompts, a tutorial, human playtests of the 2.0 numbers.

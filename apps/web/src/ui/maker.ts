@@ -12,6 +12,8 @@ const sideOff = () => store.get<boolean>('ucb-mk-sideoff', false);
 const setSideOff = (v: boolean) => store.set('ucb-mk-sideoff', v);
 import { SOURCES } from '../modules.ts';
 import { type Child, cardFace, cls, h } from './kit.ts';
+import { capped, pickMany, pickOne, searchList, toLastPage } from './scale.ts';
+import { redraw } from '../main.ts';
 import { BUILTIN } from '../templates.ts';
 
 type Path = (string | number)[];
@@ -213,7 +215,7 @@ function workshop(ui: any, A: any, mk: MakerUI, bp: Blueprint) {
 
 /** Full-width layout: runs of two or more small panels flow into side-by-side columns; panels holding grids or long
  * lists (mode cards, recipes, the board, battles, shop items...) stay full width. Keep new stations compatible with this. */
-const BIG = '.mk-modes, .mk-recipes, .mk-board, .mk-battle, .mk-run, .mk-shop-item, .mk-slot, .mk-rulebook, .mk-cards, .mk-split';
+const BIG = '.mk-kwbox, .mk-modes, .mk-recipes, .mk-board, .mk-battle, .mk-run, .mk-shop-item, .mk-pack, .mk-slot, .mk-rulebook, .mk-cards, .mk-split, .sl-bar';
 function stationFlow(kids: unknown): Child[] {
   const out: Child[] = [];
   let run: HTMLElement[] = [];
@@ -255,7 +257,7 @@ function guide(st: Station, probs: ReturnType<typeof problems>, A: any, mk: Make
     h('div', { class: 'mk-guide' }, h('span', { class: 'mk-bot', 'aria-hidden': 'true' }, '🤖'), h('div', {}, h('strong', {}, 'Gizmo'), h('p', {}, TIPS[st]),
       next && h('p', { class: 'muted' }, `Next quest: ${next.goal}`))),
     h('div', { class: 'mk-problems' }, h('h4', {}, probs.length ? `Checks (${probs.length})` : 'Checks'),
-      probs.length ? probs.slice(0, 14).map((p) => h('button', { class: cls('mk-prob', p.level), onclick: () => go(p.where) }, p.level === 'bug' ? '🐞 ' : '💡 ', p.text))
+      probs.length ? capped('mk-checks', probs.map((p) => h('button', { class: cls('mk-prob', p.level), onclick: () => go(p.where) }, p.level === 'bug' ? '🐞 ' : '💡 ', p.text)), 12)
         : h('p', { class: 'muted' }, 'No problems found. Your game builds!')),
     h('div', { class: 'mk-quests' }, h('h4', {}, 'Quests'), STATIONS.map((s) => h('div', { class: cls('mk-q', done.has(s.quest) && 'done') }, done.has(s.quest) ? '★ ' : '☆ ', s.goal))),
   ];
@@ -549,17 +551,22 @@ function statusPanel(bp: Blueprint, A: any) {
 // ---------------------------------------------------------------- 7. keywords
 function keywords(bp: Blueprint, A: any) {
   const rulesOpt = Object.entries(KEYWORD_RULES).map(([k, v]) => [k, v.label] as [string, string]);
+  const kwUse = new Map<string, number>();
+  for (const c of bp.cards) for (const w of c.keywords) kwUse.set(w, (kwUse.get(w) ?? 0) + 1);
   return [
     panel('Keywords', hint('A keyword is printed on cards. Give it a built-in rule, a number ("Resist 2"), and/or its own ability blocks: every card with the keyword gets them.'),
-      bp.keywords.map((k, i) => h('div', { class: 'mk-kwbox' },
+      ((L) => [L.bar, L.page.map(({ k, i }) => fold(`kw:${k.id}`, bp.keywords.length <= 6, [h('span', {}, k.name),
+        h('span', { class: 'mk-fold-state' }, `${KEYWORD_RULES[k.rule]?.label ?? k.rule}${k.valued ? ' · N' : ''} · ${kwUse.get(k.id) ?? 0} cards${k.abilities?.length ? ` · ${k.abilities.length} abilit${k.abilities.length === 1 ? 'y' : 'ies'}` : ''}`)], 'mk-fold mk-kwbox', () => [
         h('div', { class: 'mk-typerow' }, txt(bp, A, ['keywords', i, 'name'], { label: 'Name', q: 'keywords' }), sel(bp, A, ['keywords', i, 'rule'], rulesOpt, { label: 'Rule', q: 'keywords' }),
           chk(bp, A, ['keywords', i, 'valued'], 'Has a number (N)'), num(bp, A, ['keywords', i, 'deckMax'], { label: 'Max per deck (0 = any)', min: 0, max: 60 }),
           txt(bp, A, ['keywords', i, 'text'], { label: 'Reminder text', wide: true, ph: KEYWORD_RULES[k.rule].text }),
           h('button', { class: 'x', onclick: () => A.mkEdit((b: Blueprint) => { const id = b.keywords[i].id; b.keywords.splice(i, 1); for (const c of b.cards) c.keywords = c.keywords.filter((w) => w !== id); }), 'aria-label': 'Remove keyword' }, '🗑')),
         h('details', { class: 'mk-kwab', open: (k.abilities?.length ?? 0) > 0 }, h('summary', {}, `Abilities every ${k.name} card gets (${k.abilities?.length ?? 0})`),
           (k.abilities ?? []).map((a, ai) => abilityBox(bp, A, ['keywords', i], a, ai, 'unit', k.valued ? k.id : undefined)),
-          h('button', { class: 'chip', onclick: () => A.mkEdit((b: Blueprint) => { (b.keywords[i].abilities ??= []).push({ when: 'attack', do: [{ k: 'lifeGain', ...(b.keywords[i].valued ? { kw: b.keywords[i].id } : { n: 1 }) }] }); }, 'keywords') }, '+ Ability for this keyword')))),
-      h('button', { onclick: () => A.mkEdit((b: Blueprint) => { let id = 'keyword'; let n = 2; while (b.keywords.some((x) => x.id === id)) id = `keyword${n++}`; b.keywords.push({ id, name: 'New Keyword', rule: 'none', text: '' }); }, 'keywords') }, '+ New keyword')),
+          h('button', { class: 'chip', onclick: () => A.mkEdit((b: Blueprint) => { (b.keywords[i].abilities ??= []).push({ when: 'attack', do: [{ k: 'lifeGain', ...(b.keywords[i].valued ? { kw: b.keywords[i].id } : { n: 1 }) }] }); }, 'keywords') }, '+ Ability for this keyword'))]))])(searchList('mk-keywords', bp.keywords.map((k, i) => ({ k, i })), { noun: 'keywords', per: 24, text: ({ k }) => `${k.name} ${k.id} ${k.text ?? ''}`,
+        filters: [{ id: 'rule', label: 'Rule', options: [['', 'Any rule'], ...rulesOpt.filter(([r]) => bp.keywords.some((k) => k.rule === r))], test: ({ k }, v) => k.rule === v }],
+        sorts: [['name', 'name', (a, b) => a.k.name.localeCompare(b.k.name)], ['use', 'most used', (a, b) => (kwUse.get(b.k.id) ?? 0) - (kwUse.get(a.k.id) ?? 0)]] })),
+      h('button', { onclick: () => A.mkEdit((b: Blueprint) => { let id = 'keyword'; let n = 2; while (b.keywords.some((x) => x.id === id)) id = `keyword${n++}`; openFold(`kw:${id}`); toLastPage('mk-keywords'); b.keywords.push({ id, name: 'New Keyword', rule: 'none', text: '' }); }, 'keywords') }, '+ New keyword')),
     panel('Counters', hint('Counters sit on cards: +1/+1, poison, loyalty, charge... A counter can raise stats for each one on a card. Ability blocks add, remove and check them.'),
       (bp.counters ?? []).map((k, i) => row(txt(bp, A, ['counters', i, 'name'], { label: 'Name', q: 'keywords' }), txt(bp, A, ['counters', i, 'icon'], { label: 'Icon' }),
         h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!k.stops?.includes('attack'), onchange: (e: Event) => A.mkEdit((b: Blueprint) => { const c = b.counters![i]; const s = new Set(c.stops ?? []); if ((e.target as HTMLInputElement).checked) s.add('attack'); else s.delete('attack'); c.stops = [...s]; }) }), h('span', {}, 'Stops attacking')),
@@ -629,15 +636,20 @@ function meterPanel(bp: Blueprint, A: any) {
 // ---------------------------------------------------------------- shelf: mechanic recipes
 function shelf(bp: Blueprint, A: any, mk: MakerUI) {
   const used = new Set(bp.recipes ?? []);
-  const groups = [...new Set(RECIPES.map((r) => r.group))];
   const feats = featuresOf(bp);
   const ask = mk.confirm;
+  const L = searchList('mk-shelf', RECIPES, { noun: 'mechanics', per: 999, always: true, text: (r) => `${r.name} ${r.desc} ${r.group} ${(r.opts ?? []).map((o) => o.label).join(' ')}`,
+    filters: [{ id: 'state', label: 'Show', options: [['', 'All mechanics'], ['in', 'In my game'], ['fits', 'Fits my game'], ['out', "Not in my game"]],
+      test: (r, v) => (v === 'in' ? used.has(r.id) : v === 'out' ? !used.has(r.id) : !used.has(r.id) && !fitIssues(r.id, feats).some((i) => i.level === 'blocks')) }] });
+  const shown = new Set(L.hits.map((r) => r.id));
+  const groups = [...new Set(RECIPES.filter((r) => shown.has(r.id)).map((r) => r.group))];
   return [
+    L.bar,
     hint('Pick mechanics from real card games and drop them into yours. Each one adds what it needs (stats, card types, keywords, rules and example cards); stack them freely and undo any time. A ⚠ means it doesn\'t fit your game as it is.'),
     ask && h('div', { class: 'mk-confirm', role: 'alertdialog', 'aria-label': `Add ${ask.name}?` }, h('strong', {}, `Adding ${ask.name} would cause problems:`),
       h('ul', {}, ask.why.map((w) => h('li', {}, w))),
       row(h('button', { class: 'ghost', onclick: A.mkCancelRecipe, 'data-act': 'mk-recipe-cancel' }, 'Cancel'), h('button', { onclick: () => A.mkRecipe(ask.id, ask.name, true), 'data-act': 'mk-recipe-anyway' }, 'Add anyway (I\'ll fix it)'))),
-    groups.map((gname) => panel(gname, h('div', { class: 'mk-recipes' }, RECIPES.filter((r) => r.group === gname).map((r) => {
+    groups.map((gname) => panel(gname, h('div', { class: 'mk-recipes' }, RECIPES.filter((r) => r.group === gname && shown.has(r.id)).map((r) => {
       const issues = used.has(r.id) ? [] : fitIssues(r.id, feats);
       const blocked = issues.some((q) => q.level === 'blocks');
       return h('div', { class: cls('mk-recipe', used.has(r.id) && 'on', blocked && 'misfit') },
@@ -935,28 +947,58 @@ function abilityBox(bp: Blueprint, A: any, cp: Path, a: Ability, ai: number, rol
     a.do.map((e, ei) => effectRow(bp, A, [...ap, 'do', ei], e, () => A.mkEdit((b: Blueprint) => { get(b, ap).do.splice(ei, 1); }), kwId, a.when === 'static')),
     h('button', { class: 'chip', onclick: () => A.mkEdit((b: Blueprint) => { get(b, ap).do.push({ k: a.when === 'static' ? 'aura' : 'draw', n: 1, target: a.when === 'static' ? 'allOwnUnits' : 'enemyUnit' }); }, 'cards') }, '+ then…'));
 }
-let cardQuery = '';
+/** Bulk edit: change every card the current search and filters match at once (sets, rarities, traits, keywords...). */
+function bulkEdit(bp: Blueprint, A: any, hits: CardBP[]) {
+  if (hits.length < 2) return null;
+  const ids = new Set(hits.map((k) => k.id));
+  const each = (fn: (k: CardBP) => void) => A.mkEdit((b: Blueprint) => { for (const k of b.cards) if (ids.has(k.id)) fn(k); });
+  const ask = (q: string) => (window.prompt(q) ?? '').trim();
+  return fold('mk-bulk', false, [h('span', {}, '✎ Bulk edit'), h('span', { class: 'mk-fold-state' }, `the ${hits.length} cards shown by the search and filters`)], 'mk-fold mk-bulk', () => h('div', { class: 'mk-row' },
+    h('select', { 'aria-label': 'Set rarity of all', onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; if (v) each((k) => { k.rarity = v as CardBP['rarity']; }); } },
+      h('option', { value: '' }, 'Set rarity…'), RARITIES.map(([v, l]) => h('option', { value: v }, l))),
+    bp.colors.length > 0 && h('select', { 'aria-label': 'Set color of all', onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; if (v) each((k) => { if (v === '-') delete k.color; else k.color = v; }); } },
+      h('option', { value: '' }, 'Set color…'), h('option', { value: '-' }, 'Colorless'), bp.colors.map((c) => h('option', { value: c.id }, c.name))),
+    h('button', { class: 'chip', onclick: () => { const v = ask(`Put all ${hits.length} cards in which set? (empty = no set)`); each((k) => { if (v) k.set = v; else delete k.set; }); } }, 'Set the set…'),
+    h('button', { class: 'chip', onclick: () => { const v = ask('Add which trait?'); if (v) each((k) => { k.traits = [...new Set([...(k.traits ?? []), v])]; }); } }, '+ trait…'),
+    h('button', { class: 'chip', onclick: () => { const v = ask('Remove which trait?'); if (v) each((k) => { k.traits = (k.traits ?? []).filter((t) => t !== v); if (!k.traits.length) delete k.traits; }); } }, '− trait…'),
+    bp.keywords.length > 0 && h('select', { 'aria-label': 'Add a keyword to all', onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; if (v) each((k) => { if (!k.keywords.includes(v)) k.keywords.push(v); }); } },
+      h('option', { value: '' }, '+ keyword…'), bp.keywords.map((k) => h('option', { value: k.id }, k.name))),
+    bp.keywords.length > 0 && h('select', { 'aria-label': 'Remove a keyword from all', onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; if (v) each((k) => { k.keywords = k.keywords.filter((w) => w !== v); }); } },
+      h('option', { value: '' }, '− keyword…'), bp.keywords.map((k) => h('option', { value: k.id }, k.name))),
+    h('button', { class: 'chip bad', onclick: () => { if (window.confirm(`Delete all ${hits.length} cards shown? Decks lose them too. (Undo can bring them back.)`)) A.mkEdit((b: Blueprint) => {
+      b.cards = b.cards.filter((k) => !ids.has(k.id)); for (const d of b.decks) for (const sec of ['main', 'extra', 'res'] as const) for (const id of Object.keys(d[sec] ?? {})) if (ids.has(id)) delete d[sec]![id]; }); } }, '🗑 Delete these')));
+}
 function cardsView(bp: Blueprint, A: any, mk: MakerUI, mod: Mod | null) {
   const ci = bp.cards.findIndex((c) => c.id === mk.card);
   const c = bp.cards[ci];
-  const filter = mk.filter && bp.types.some((t) => t.id === mk.filter) ? mk.filter : null;
-  const q = (cardQuery ?? '').trim().toLowerCase();
-  const shown = bp.cards.filter((k) => (!filter || k.type === filter) && (!q || k.name.toLowerCase().includes(q) || (k.traits ?? []).some((t) => t.toLowerCase().includes(q)) || k.keywords.some((w) => w.toLowerCase().includes(q))));
+  const costOf = (k: CardBP) => (typeof k.cost === 'number' ? k.cost : Object.values(k.cost ?? {}).reduce((a, b) => a + b, 0));
+  const count = (f: (k: CardBP) => unknown) => { const m = new Map<string, number>(); for (const k of bp.cards) { const v = f(k); for (const x of Array.isArray(v) ? v : [v]) if (x !== undefined && x !== '') m.set(String(x), (m.get(String(x)) ?? 0) + 1); } return m; };
+  const opts = (all: string, m: Map<string, number>, name: (v: string) => string = (v) => v): [string, string][] => [['', all], ...[...m].sort((a, b) => name(a[0]).localeCompare(name(b[0]), undefined, { numeric: true })).map(([v, n]) => [v, `${name(v)} (${n})`] as [string, string])];
+  const kwName = new Map(bp.keywords.map((k) => [k.id, k.name]));
+  const L = searchList('mk-cardlist', bp.cards, {
+    noun: 'cards', per: 48, always: true,
+    text: (k) => `${k.name} ${k.id} ${(k.traits ?? []).join(' ')} ${k.keywords.map((w) => kwName.get(w) ?? w).join(' ')} ${k.set ?? ''} ${k.tag ?? ''} ${k.text ?? ''}`,
+    filters: [
+      { id: 'type', label: 'Type', options: opts('All types', count((k) => k.type), (v) => bp.types.find((t) => t.id === v)?.name ?? v), test: (k, v) => k.type === v },
+      { id: 'color', label: 'Color', options: opts('Any color', count((k) => k.color ?? '—'), (v) => bp.colors.find((x) => x.id === v)?.name ?? (v === '—' ? 'Colorless' : v)), test: (k, v) => (k.color ?? '—') === v || k.color2 === v },
+      { id: 'set', label: 'Set', options: opts('Any set', count((k) => k.set)), test: (k, v) => k.set === v },
+      { id: 'rarity', label: 'Rarity', options: opts('Any rarity', count((k) => k.rarity ?? 'common')), test: (k, v) => (k.rarity ?? 'common') === v },
+      { id: 'cost', label: 'Cost', options: opts('Any cost', count((k) => costOf(k))), test: (k, v) => String(costOf(k)) === v },
+      { id: 'trait', label: 'Trait', options: opts('Any trait', count((k) => k.traits ?? [])), test: (k, v) => !!k.traits?.includes(v) },
+      { id: 'kw', label: 'Keyword', options: opts('Any keyword', count((k) => k.keywords), (v) => kwName.get(v) ?? v), test: (k, v) => k.keywords.includes(v) },
+    ],
+    sorts: [['name', 'name', (a, b) => a.name.localeCompare(b.name)], ['cost', 'cost', (a, b) => costOf(a) - costOf(b) || a.name.localeCompare(b.name)], ['type', 'type', (a, b) => a.type.localeCompare(b.type) || costOf(a) - costOf(b)]],
+    extra: h('select', { class: 'mk-newsel', 'aria-label': 'New card', onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; if (v) { toLastPage('mk-cardlist'); A.mkNewCard(v); } } },
+      h('option', { value: '' }, '+ New card…'), bp.types.map((t) => h('option', { value: t.id, 'data-newcard': t.id }, `${t.icon ?? ''} ${t.name}`))),
+  });
   return h('div', { class: 'mk-cards' },
     h('div', { class: 'mk-cardlist' },
-      h('div', { class: 'mk-cardbar' },
-        h('input', { type: 'search', class: 'mk-search', placeholder: `Search ${bp.cards.length} cards (name, trait, keyword)`, value: cardQuery, 'aria-label': 'Search cards', 'data-keep': 'card-search',
-          oninput: (e: Event) => { cardQuery = (e.target as HTMLInputElement).value; A.mkSel('filter', filter); } }),
-        h('select', { 'aria-label': 'Filter by type', onchange: (e: Event) => A.mkSel('filter', (e.target as HTMLSelectElement).value || null) },
-          h('option', { value: '', selected: !filter }, `All types (${bp.cards.length})`),
-          bp.types.map((t) => h('option', { value: t.id, selected: filter === t.id }, `${t.icon ?? ''} ${t.name} (${bp.cards.filter((k) => k.type === t.id).length})`))),
-        h('select', { class: 'mk-newsel', 'aria-label': 'New card', onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; if (v) A.mkNewCard(v); } },
-          h('option', { value: '' }, '+ New card…'), bp.types.map((t) => h('option', { value: t.id, 'data-newcard': t.id }, `${t.icon ?? ''} ${t.name}`)))),
-      q && h('p', { class: 'muted' }, `${shown.length} match${shown.length === 1 ? '' : 'es'}`),
+      L.bar,
       h('div', { class: 'mk-addrow' }, h('button', { class: 'chip', onclick: A.mkCsvExport }, '⬇ Spreadsheet (CSV)'),
         h('label', { class: 'chip file-btn' }, '⬆ Import CSV', h('input', { type: 'file', accept: '.csv,text/csv', onchange: (e: Event) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) A.mkCsvImport(f); } }))),
-      h('div', { class: 'mk-grid' }, mod ? shown.map((k) => mod.card.has(k.id) && cardFace(mod, k.id, { size: 'sm', state: k.id === mk.card ? 'picked' : '', onclick: () => A.mkSel('card', k.id) }))
-        : shown.map((k) => h('button', { class: 'chip', onclick: () => A.mkSel('card', k.id) }, k.name)))),
+      bulkEdit(bp, A, L.hits),
+      h('div', { class: 'mk-grid' }, mod ? L.page.map((k) => mod.card.has(k.id) && cardFace(mod, k.id, { size: 'sm', state: k.id === mk.card ? 'picked' : '', onclick: () => A.mkSel('card', k.id) }))
+        : L.page.map((k) => h('button', { class: 'chip', onclick: () => A.mkSel('card', k.id) }, k.name)))),
     c ? cardEditor(bp, A, mk, ci, c, mod) : h('div', { class: 'mk-editor' }, hint('Pick a card to edit it, or make a new one.')));
 }
 function cardEditor(bp: Blueprint, A: any, mk: MakerUI, ci: number, c: CardBP, mod: Mod | null) {
@@ -976,8 +1018,8 @@ function cardEditor(bp: Blueprint, A: any, mk: MakerUI, ci: number, c: CardBP, m
           bp.colors.length > 0 && sel(bp, A, [...cp, 'color'], [['', 'colorless'], ...bp.colors.map((k) => [k.id, k.name] as [string, string])], { label: 'Color', map: (v) => v || undefined }),
           role === 'leader' && bp.colors.length > 0 && sel(bp, A, [...cp, 'color2'], [['', 'no second color'], ...bp.colors.map((k) => [k.id, k.name] as [string, string])], { label: 'Second color', map: (v) => v || undefined }),
           txt(bp, A, [...cp, 'art'], { label: 'Art glyph', ph: t?.icon || '◆' })),
-        h('label', { class: 'fld' }, h('span', {}, 'Traits (comma-separated affiliations)'), h('input', { type: 'text', value: (c.traits ?? []).join(', '), placeholder: 'e.g. Sky Pirates, Royal Navy', 'aria-label': 'Traits',
-          onchange: (e: Event) => { const v = (e.target as HTMLInputElement).value.split(',').map((s) => s.trim()).filter(Boolean); A.mkSet([...cp, 'traits'], v.length ? v : undefined, 'cards'); } })),
+        pickMany(`traits:${c.id}`, () => [...new Set(bp.cards.flatMap((k) => k.traits ?? []))].sort().map((t) => [t, t] as [string, string]), c.traits ?? [], (next) => A.mkSet([...cp, 'traits'], next.length ? next : undefined, 'cards'),
+          { label: 'Traits (tribes and affiliations other cards can name)', placeholder: '+ trait (search or type a new one)', create: true }),
         role === 'ice' && txt(bp, A, [...cp, 'iceType'], { label: 'Guardian kind (breakers match it)', ph: 'e.g. Wall' }),
         role === 'ice' && h('div', { class: 'mk-sub' }, h('strong', {}, 'Subroutines (fire in order unless broken)'),
           (c.subs ?? []).map((f, fi) => effectRow(bp, A, [...cp, 'subs', fi], f, () => A.mkEdit((b: Blueprint) => { b.cards[ci].subs!.splice(fi, 1); }))),
@@ -995,9 +1037,12 @@ function cardEditor(bp: Blueprint, A: any, mk: MakerUI, ci: number, c: CardBP, m
             })()]
             : num(bp, A, [...cp, 'cost'], { label: 'Cost', min: 0, max: 30 })),
         h('div', { class: 'mk-row' }, bp.stats.map((s) => num(bp, A, [...cp, 'stats', s.id], { label: s.name, min: -100000, max: 100000 }))),
-        bp.keywords.length > 0 && h('div', { class: 'mk-kws' }, bp.keywords.map((k) => [h('button', { class: cls('chip', c.keywords.includes(k.id) && 'on'), title: k.text || KEYWORD_RULES[k.rule].text,
-          onclick: () => A.mkEdit((b: Blueprint) => { const kk = b.cards[ci].keywords; const i = kk.indexOf(k.id); if (i >= 0) kk.splice(i, 1); else kk.push(k.id); }, 'cards') }, k.name),
-          k.valued && c.keywords.includes(k.id) && h('input', { type: 'number', class: 'tiny', value: c.kwv?.[k.id] ?? 1, min: 0, max: 100000, 'aria-label': `${k.name} value`, onchange: (e: Event) => A.mkSet([...cp, 'kwv', k.id], Number((e.target as HTMLInputElement).value)) })])),
+        bp.keywords.length > 0 && (bp.keywords.length <= 16
+          ? h('div', { class: 'mk-kws' }, bp.keywords.map((k) => h('button', { class: cls('chip', c.keywords.includes(k.id) && 'on'), title: k.text || KEYWORD_RULES[k.rule].text,
+            onclick: () => A.mkEdit((b: Blueprint) => { const kk = b.cards[ci].keywords; const i = kk.indexOf(k.id); if (i >= 0) kk.splice(i, 1); else kk.push(k.id); }, 'cards') }, k.name)))
+          : pickMany(`kw:${c.id}`, () => bp.keywords.map((k) => [k.id, k.name] as [string, string]), c.keywords, (next) => A.mkSet([...cp, 'keywords'], next, 'cards'), { label: 'Keywords', placeholder: `+ keyword (search ${bp.keywords.length})` })),
+        c.keywords.some((id) => bp.keywords.find((k) => k.id === id)?.valued) && h('div', { class: 'mk-row' }, c.keywords.map((id) => bp.keywords.find((k) => k.id === id)).filter((k) => k?.valued).map((k) =>
+          num(bp, A, [...cp, 'kwv', k!.id], { label: `${k!.name} value`, min: 0, max: 100000, dflt: 1 }))),
         txt(bp, A, [...cp, 'family'], { label: 'Family (evolutions onto any card of this family)', ph: 'e.g. Dragon' }),
         bp.win.prizes > 0 && UNIT_ROLES.includes(role) && num(bp, A, [...cp, 'prizes'], { label: 'Prizes taken when destroyed', min: 1, max: 6 }),
         bp.combat.mode === 'duel' && UNIT_ROLES.includes(role) && bp.colors.length > 0 && sel(bp, A, [...cp, 'resist'], [['', 'no resistance'], ...bp.colors.map((k) => [k.id, k.name] as [string, string])], { label: 'Resists', map: (v) => v || undefined }),
@@ -1020,7 +1065,7 @@ function cardEditor(bp: Blueprint, A: any, mk: MakerUI, ci: number, c: CardBP, m
         UNIT_ROLES.includes(role) && bp.combat.grid && num(bp, A, [...cp, 'scale'], { label: 'Pendulum scale (0 = none)', min: 0, max: 13 }),
         UNIT_ROLES.includes(role) && row(num(bp, A, [...cp, 'crew'], { label: 'Crew N (vehicle, 0 = off)', min: 0, max: 10 }), num(bp, A, [...cp, 'station'], { label: 'Station N (spacecraft, 0 = off)', min: 0, max: 20 })),
         role !== 'token' && chk(bp, A, [...cp, 'isToken'], 'Token (made by effects, never in decks)'))),
-    role === 'evolution' && row(sel(bp, A, [...cp, 'evolvesFrom'], unitNames.filter((n) => n !== c.name).map((n) => [n, n]), { label: 'Evolves from' })),
+    role === 'evolution' && pickOne(`evo:${c.id}`, () => [...new Set(unitNames.filter((n) => n !== c.name))].map((n) => [n, n] as [string, string]), c.evolvesFrom, (v) => A.mkSet([...cp, 'evolvesFrom'], v), { label: 'Evolves from', none: '(nothing)' }),
     role === 'extra' && row(num(bp, A, [...cp, 'materials'], { label: 'Units sent to summon it', min: 1, max: 5 })),
     role === 'attachment' && h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, 'Gives the unit:'), bp.stats.map((s) => num(bp, A, [...cp, 'bonus', s.id], { label: `+${s.name}`, min: -100000, max: 100000 }))),
     bp.combat.mode === 'duel' && (role === 'unit' || role === 'evolution') && [
@@ -1058,20 +1103,38 @@ function decksView(bp: Blueprint, A: any, mk: MakerUI, mod: Mod | null, probs: R
   const resDeck = bp.resource.mode === 'deck';
   const mainPool = bp.cards.filter((c) => !['leader', 'extra', 'token'].includes(roleOf.get(c.type) ?? '') && !(resDeck && roleOf.get(c.type) === 'resource'));
   const di = d ? bp.decks.indexOf(d) : -1;
-  const list = (section: 'main' | 'extra' | 'res', pool: CardBP[]) => h('div', { class: 'mk-decklist' }, pool.map((c) => {
-    const n = d?.[section]?.[c.id] ?? 0;
-    return h('div', { class: cls('mk-dk', n > 0 && 'in') }, mod?.card.has(c.id) ? cardFace(mod, c.id, { size: 'sm', count: n || undefined }) : h('span', {}, c.name),
-      h('div', { class: 'mk-dk-btns' }, h('button', { class: 'x', onclick: () => A.mkDeckCount(d!.id, section, c.id, -1), 'aria-label': `Remove ${c.name}` }, '−'), h('strong', {}, String(n)),
-        h('button', { class: 'x', onclick: () => A.mkDeckCount(d!.id, section, c.id, 1), 'aria-label': `Add ${c.name}` }, '+')));
-  }));
+  const costOf = (k?: CardBP) => (!k ? 99 : typeof k.cost === 'number' ? k.cost : Object.values(k.cost ?? {}).reduce((a, b) => a + b, 0));
+  const byId = new Map(bp.cards.map((c) => [c.id, c]));
+  // the card pool and the deck are separate: a paged, searchable pool on the left, the deck's own list on the right
+  const list = (section: 'main' | 'extra' | 'res', pool: CardBP[]) => {
+    const inDeck = Object.entries(d?.[section] ?? {}).filter(([, n]) => n > 0).sort((a, b) => costOf(byId.get(a[0])) - costOf(byId.get(b[0])) || (byId.get(a[0])?.name ?? '').localeCompare(byId.get(b[0])?.name ?? ''));
+    const L = searchList(`mk-deckpool:${section}`, pool, { noun: 'cards', per: 24, text: (c) => `${c.name} ${(c.traits ?? []).join(' ')} ${c.set ?? ''} ${c.type}`,
+      filters: [{ id: 'type', label: 'Type', options: [['', 'All types'], ...bp.types.filter((t) => pool.some((c) => c.type === t.id)).map((t) => [t.id, t.name] as [string, string])], test: (c, v) => c.type === v },
+        { id: 'color', label: 'Color', options: [['', 'Any color'], ...bp.colors.map((x) => [x.id, x.name] as [string, string])], test: (c, v) => c.color === v || c.color2 === v }] });
+    return h('div', { class: 'mk-dkcols' },
+      h('div', { class: 'mk-dkpool' }, L.bar, h('div', { class: 'mk-decklist' }, L.page.map((c) => {
+        const n = d?.[section]?.[c.id] ?? 0;
+        return h('div', { class: cls('mk-dk', n > 0 && 'in') }, mod?.card.has(c.id) ? cardFace(mod, c.id, { size: 'sm', count: n || undefined, onclick: () => A.mkDeckCount(d!.id, section, c.id, 1) }) : h('span', {}, c.name),
+          h('div', { class: 'mk-dk-btns' }, h('button', { class: 'x', onclick: () => A.mkDeckCount(d!.id, section, c.id, -1), 'aria-label': `Remove ${c.name}` }, '−'), h('strong', {}, String(n)),
+            h('button', { class: 'x', onclick: () => A.mkDeckCount(d!.id, section, c.id, 1), 'aria-label': `Add ${c.name}` }, '+')));
+      }))),
+      h('aside', { class: 'mk-dkside' }, h('strong', {}, `In this deck: ${inDeck.reduce((a, [, n]) => a + n, 0)} cards, ${inDeck.length} different`),
+        inDeck.length ? h('div', { class: 'mk-dkrows' }, inDeck.map(([id, n]) => h('div', { class: 'dl-row', style: `--h:${(id.length * 47) % 360}`, 'data-card': id },
+          h('span', { class: 'dl-cost' }, String(costOf(byId.get(id)) === 99 ? '·' : costOf(byId.get(id)))), h('span', { class: 'dl-name' }, byId.get(id)?.name ?? id), h('span', { class: 'dl-n' }, `×${n}`),
+          h('button', { class: 'x', 'aria-label': `Remove ${byId.get(id)?.name ?? id}`, onclick: () => A.mkDeckCount(d!.id, section, id, -1) }, '−'),
+          h('button', { class: 'x', 'aria-label': `Add ${byId.get(id)?.name ?? id}`, onclick: () => A.mkDeckCount(d!.id, section, id, 1) }, '+'))))
+          : hint('Empty. Click cards on the left to add them.')));
+  };
   const total = d ? Object.values(d.main).reduce((a, b) => a + b, 0) : 0;
   return [
-    h('div', { class: 'mk-tabs' }, bp.decks.map((x) => h('button', { class: cls('chip', x.id === d?.id && 'on'), onclick: () => A.mkSel('deck', x.id) }, x.name)), h('button', { class: 'chip', onclick: A.mkNewDeck }, '+ New deck')),
+    bp.decks.length <= 8 ? h('div', { class: 'mk-tabs' }, bp.decks.map((x) => h('button', { class: cls('chip', x.id === d?.id && 'on'), onclick: () => A.mkSel('deck', x.id) }, x.name)), h('button', { class: 'chip', onclick: A.mkNewDeck }, '+ New deck'))
+      : h('div', { class: 'mk-row' }, pickOne('mk-deckpick', () => bp.decks.map((x) => [x.id, `${x.name} (${Object.values(x.main).reduce((a, b) => a + b, 0)})`] as [string, string]), d?.id, (v) => v && A.mkSel('deck', v), { label: `Deck (${bp.decks.length})`, placeholder: 'switch deck (search)' }),
+        h('button', { class: 'chip', onclick: A.mkNewDeck }, '+ New deck')),
     d ? [
       row(txt(bp, A, ['decks', di, 'name'], { label: 'Deck name', q: 'decks' }), h('span', { class: cls('chip', total >= bp.setup.deckMin && total <= bp.setup.deckMax ? 'good' : 'bad') }, `${total} cards (needs ${bp.setup.deckMin}–${bp.setup.deckMax})`),
         h('button', { onclick: () => A.mkAutofill(d.id) }, '✨ Auto-fill'), h('button', { class: 'ghost', disabled: bp.decks.length < 2, onclick: () => A.mkEdit((b: Blueprint) => { b.decks.splice(di, 1); mk.deck = null; }) }, '🗑 Delete deck')),
       probs.filter((p) => p.where === `deck:${d.id}`).map((p) => h('p', { class: 'mk-prob bug' }, `🐞 ${p.text}`)),
-      (bp.setup.leader || bp.types.some((t) => t.role === 'leader')) && row(sel(bp, A, ['decks', di, 'leader'], [['', '(choose a leader)'], ...bp.cards.filter((c) => roleOf.get(c.type) === 'leader').map((c) => [c.id, c.name] as [string, string])], { label: 'Leader', map: (v) => v || undefined })),
+      (bp.setup.leader || bp.types.some((t) => t.role === 'leader')) && row(pickOne(`leader:${d.id}`, () => bp.cards.filter((c) => roleOf.get(c.type) === 'leader').map((c) => [c.id, c.name] as [string, string]), d.leader, (v) => A.mkSet(['decks', di, 'leader'], v), { label: 'Leader', none: '(choose a leader)' })),
       panel('Main deck', list('main', mainPool)),
       bp.types.some((t) => t.role === 'extra') && panel('Extra deck', list('extra', bp.cards.filter((c) => roleOf.get(c.type) === 'extra'))),
       resDeck && panel(`${bp.resource.name} deck (exactly ${bp.resource.deckSize})`, list('res', bp.cards.filter((c) => roleOf.get(c.type) === 'resource')))]
@@ -1151,8 +1214,7 @@ function economyBasics(bp: Blueprint, A: any) {
         eco.currencies.length > 1 && h('button', { class: 'x', onclick: () => A.mkEdit((b: Blueprint) => { b.economy!.currencies.splice(i, 1); }), 'aria-label': 'Remove currency' }, '🗑'))),
       eco.currencies.length < 5 && h('button', { 'data-act': 'mk-add-currency', onclick: () => A.mkEdit((b: Blueprint) => { const ids = b.economy!.currencies.map((c) => c.id); b.economy!.currencies.push({ id: nextId('coin', ids), name: 'New Currency', icon: '●', start: 0 }); }) }, '+ Currency')),
     panel('Every player starts with', hint('Decks given to a new player for free. Leave this empty to make them pick a free starter in the shop instead.'),
-      bp.decks.map((d) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: eco.starterDecks.includes(d.id), onchange: (e: Event) => A.mkEdit((b: Blueprint) => {
-        const l = b.economy!.starterDecks; const on = (e.target as HTMLInputElement).checked; b.economy!.starterDecks = on ? [...new Set([...l, d.id])] : l.filter((x) => x !== d.id); }) }), d.name))),
+      pickMany('starter-decks', () => bp.decks.map((d) => [d.id, d.name] as [string, string]), eco.starterDecks, (next) => A.mkSet(['economy', 'starterDecks'], next), { label: 'Starting decks', placeholder: '+ add a deck (search)' })),
   ];
 }
 function enableBox(bp: Blueprint, A: any, part: 'shop' | 'campaign', text: string) {
@@ -1180,7 +1242,8 @@ function shopView(bp: Blueprint, A: any) {
   return [head, ...economyBasics(bp, A), dupesCraftPanel(bp, A),
     panel('Booster packs', hint(`Each slot gives that many random cards from a pool. Your cards: ${RARITIES.map(([r, n]) => `${rarityCount[r]} ${n.toLowerCase()}`).join(', ')} (set rarity on each card, or use the button).`),
       row(h('button', { class: 'ghost', onclick: () => A.mkEdit((b: Blueprint) => rarityFromCost(b)) }, 'Set rarities from cost')),
-      shop.boosters.map((b, bi) => { const bpth: Path = ['economy', 'shop', 'boosters', bi]; return h('div', { class: 'mk-sub' },
+      ((L) => [L.bar, L.page.map(({ b, bi }) => { const bpth: Path = ['economy', 'shop', 'boosters', bi];
+        return fold(`pack:${b.id}`, shop.boosters.length <= 3, [h('span', {}, `🎴 ${b.name}`), h('span', { class: 'mk-fold-state' }, `${b.slots.reduce((x, q) => x + q.count, 0)} cards · ${b.slots.length} slot${b.slots.length === 1 ? '' : 's'}`)], 'mk-fold mk-pack', () => [
         row(txt(bp, A, [...bpth, 'name'], { label: 'Pack name' }), h('span', { class: 'muted' }, `id: ${b.id} · ${b.slots.reduce((x, s) => x + s.count, 0)} cards`),
           h('button', { class: 'x', onclick: () => A.mkEdit((x: Blueprint) => { x.economy!.shop!.boosters.splice(bi, 1); }), 'aria-label': 'Remove pack' }, '🗑')),
         b.slots.map((sl, si) => { const sp: Path = [...bpth, 'slots', si]; const byHand = sl.cards !== undefined; return h('div', { class: 'mk-slot', 'data-slot': `${b.id}:${si}` },
@@ -1198,13 +1261,15 @@ function shopView(bp: Blueprint, A: any) {
           oddsTable(bp, A, sp, sl)); }),
         h('button', { class: 'chip', onclick: () => A.mkEdit((x: Blueprint) => { x.economy!.shop!.boosters[bi].slots.push({ count: 1, rarity: 'rare' }); }) }, '+ slot'),
         row(num(bp, A, [...bpth, 'pity', 'every'], { label: 'Pity: guarantee every N packs (0 = off)', min: 0, max: 50 }),
-          b.pity?.every ? sel(bp, A, [...bpth, 'pity', 'rarity'], RARITIES, { label: 'at least' }) : null)); }),
-      h('button', { 'data-act': 'mk-add-booster', onclick: () => A.mkEdit((x: Blueprint) => { const s = x.economy!.shop!; s.boosters.push({ id: nextId('pack', s.boosters.map((q) => q.id)), name: `${x.name} Booster`, slots: [{ count: 5, rarity: 'common' }, { count: 2, rarity: 'uncommon' }, { count: 1, rarity: 'rare' }] }); }) }, '+ Booster pack')),
+          b.pity?.every ? sel(bp, A, [...bpth, 'pity', 'rarity'], RARITIES, { label: 'at least' }) : null)]); })])(searchList('mk-packs', shop.boosters.map((b, bi) => ({ b, bi })), { noun: 'packs', per: 12, text: ({ b }) => `${b.name} ${b.id} ${b.slots.map((q) => q.set ?? '').join(' ')}` })),
+      h('button', { 'data-act': 'mk-add-booster', onclick: () => A.mkEdit((x: Blueprint) => { const s = x.economy!.shop!; const nid = nextId('pack', s.boosters.map((q) => q.id)); openFold(`pack:${nid}`); toLastPage('mk-packs'); s.boosters.push({ id: nid, name: `${x.name} Booster`, slots: [{ count: 5, rarity: 'common' }, { count: 2, rarity: 'uncommon' }, { count: 1, rarity: 'rare' }] }); }) }, '+ Booster pack')),
     panel('For sale', hint('Each item sells a booster pack or a deck. "Choose one" groups make a pick-one set (give them price 0 for free starters). A promo first price makes the first purchase cheaper (or free). Locks keep an item off sale until campaign battles are won.'),
-      shop.items.map((it, ii) => { const ip: Path = ['economy', 'shop', 'items', ii]; return h('div', { class: 'mk-sub mk-shop-item', 'data-item': it.id },
+      ((L) => [L.bar, L.page.map(({ it, ii }) => { const ip: Path = ['economy', 'shop', 'items', ii];
+        const f = fold(`item:${it.id}`, false, [h('span', {}, `${({ booster: '🎴', deck: '🃏', card: '✦', bundle: '🎁' } as Record<string, string>)[it.kind] ?? ''} ${it.name}`),
+          h('span', { class: cls('mk-fold-state', !!it.requires?.length && 'on') }, `${it.price === 0 ? 'free' : `${it.price} ${eco.currencies.find((c) => c.id === (it.currency ?? eco.currencies[0].id))?.icon ?? ''}`}${it.group ? ` · choose one: ${it.group}` : ''}${it.requires?.length ? ' · 🔒' : ''}`)], 'mk-fold mk-shop-item', () => [
         row(txt(bp, A, [...ip, 'name'], { label: 'Name' }), sel(bp, A, [...ip, 'kind'], [['booster', 'Booster pack'], ['deck', 'Deck'], ['card', 'A single card'], ['bundle', 'A bundle']], { label: 'Sells' }),
-          it.kind !== 'bundle' && sel(bp, A, [...ip, 'ref'], it.kind === 'deck' ? bp.decks.map((d) => [d.id, d.name] as [string, string]) : it.kind === 'card' ? collectible(bp) : shop.boosters.map((b) => [b.id, b.name] as [string, string]),
-            { label: it.kind === 'deck' ? 'Deck' : it.kind === 'card' ? 'Card' : 'Pack' }),
+          it.kind === 'card' ? pickOne(`item-card:${it.id}`, () => collectible(bp), it.ref, (v) => A.mkSet([...ip, 'ref'], v ?? ''), { label: 'Card' })
+            : it.kind !== 'bundle' && sel(bp, A, [...ip, 'ref'], it.kind === 'deck' ? bp.decks.map((d) => [d.id, d.name] as [string, string]) : shop.boosters.map((b) => [b.id, b.name] as [string, string]), { label: it.kind === 'deck' ? 'Deck' : 'Pack' }),
           num(bp, A, [...ip, 'price'], { label: 'Price', min: 0, max: 100000 }), sel(bp, A, [...ip, 'currency'], curOpts, { label: 'Paid in', map: (v) => (v === eco.currencies[0].id ? undefined : v) }),
           h('button', { class: 'x', onclick: () => A.mkEdit((x: Blueprint) => { x.economy!.shop!.items.splice(ii, 1); }), 'aria-label': 'Remove item' }, '🗑')),
         row(h('label', { class: 'fld' }, h('span', {}, 'Can be bought'), h('select', { 'aria-label': 'Can be bought', onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; A.mkSet([...ip, 'repeat'], v === 'once' || v === 'forever' ? v : Number(v)); } },
@@ -1217,9 +1282,10 @@ function shopView(bp: Blueprint, A: any) {
             onchange: (e: Event) => A.mkEdit((x: Blueprint) => { const t = x.economy!.shop!.items[ii]; const n = Math.max(0, Number((e.target as HTMLInputElement).value) || 0); t.bundle ??= {}; t.bundle.packs = [...(t.bundle.packs ?? []).filter((q) => q !== b.id), ...Array(n).fill(b.id)]; }) })))),
           h('div', { class: 'mk-row' }, eco.currencies.map((c) => num(bp, A, [...ip, 'bundle', 'coins', c.id], { label: `${c.icon ?? ''} ${c.name}`, min: 0, max: 100000 }))),
           cardPicker(bp, A, [...ip, 'bundle', 'cards'], 'Cards')),
-        encs.length > 0 && h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, 'Locked until you beat:'), encs.map((en) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!it.requires?.includes(en.id),
-          onchange: (e: Event) => A.mkEdit((x: Blueprint) => { const i2 = x.economy!.shop!.items[ii]; const on = (e.target as HTMLInputElement).checked; i2.requires = on ? [...new Set([...(i2.requires ?? []), en.id])] : (i2.requires ?? []).filter((r) => r !== en.id); if (!i2.requires.length) delete i2.requires; }) }), en.name)))); }),
-      row(h('button', { 'data-act': 'mk-add-item', onclick: () => A.mkEdit((x: Blueprint) => { const s = x.economy!.shop!; s.items.push({ id: nextId('item', s.items.map((q) => q.id)), name: s.boosters[0]?.name ?? 'Deck', kind: s.boosters.length ? 'booster' : 'deck', ref: s.boosters[0]?.id ?? x.decks[0]?.id ?? '', price: 50, repeat: s.boosters.length ? 'forever' : 'once' }); }, 'shop') }, '+ Item'),
+        encs.length > 0 && pickMany(`item-lock:${it.id}`, () => encs.map((en) => [en.id, `${en.name} (vs ${en.opponent})`] as [string, string]), it.requires ?? [], (next) => A.mkSet([...ip, 'requires'], next.length ? next : undefined), { label: 'Locked until you beat', placeholder: '+ add a battle (search)' })]);
+        f.dataset.item = it.id; return f; })])(searchList('mk-items', shop.items.map((it, ii) => ({ it, ii })), { noun: 'items', per: 20, text: ({ it }) => `${it.name} ${it.id} ${it.group ?? ''} ${it.badge ?? ''}`,
+        filters: [{ id: 'kind', label: 'Sells', options: [['', 'Everything'], ['booster', 'Booster packs'], ['deck', 'Decks'], ['card', 'Single cards'], ['bundle', 'Bundles']], test: ({ it }, v) => it.kind === v }] })),
+      row(h('button', { 'data-act': 'mk-add-item', onclick: () => A.mkEdit((x: Blueprint) => { const s = x.economy!.shop!; const nid = nextId('item', s.items.map((q) => q.id)); openFold(`item:${nid}`); toLastPage('mk-items'); s.items.push({ id: nid, name: s.boosters[0]?.name ?? 'Deck', kind: s.boosters.length ? 'booster' : 'deck', ref: s.boosters[0]?.id ?? x.decks[0]?.id ?? '', price: 50, repeat: s.boosters.length ? 'forever' : 'once' }); }, 'shop') }, '+ Item'),
         h('button', { class: 'ghost', 'data-act': 'mk-add-starters', onclick: () => A.mkEdit((x: Blueprint) => { const s = x.economy!.shop!; for (const d of x.decks.slice(0, 4)) if (!s.items.some((q) => q.kind === 'deck' && q.ref === d.id && q.group === 'starter'))
           s.items.push({ id: nextId('starter', s.items.map((q) => q.id)), name: d.name, kind: 'deck', ref: d.id, price: 0, repeat: 'once', group: 'starter', badge: 'Starter', text: 'Free: choose one to begin.' }); }, 'shop') }, '+ Free starter pick (choose one of your decks)'))),
   ];
@@ -1230,25 +1296,24 @@ function oddsTable(bp: Blueprint, A: any, sp: Path, sl: BoosterSlotBP) {
   if (!all.length) return h('p', { class: 'mk-prob bug' }, 'This slot can give no cards: loosen its filters or pick some cards.');
   const odds = new Map(slotOdds(bp, sl).map((o) => [o.id, o.p]));
   const changed = Object.values(sl.weights ?? {}).some((w) => w !== 1);
-  return h('details', { class: 'mk-odds', open: changed }, h('summary', {}, `Likelihoods${changed ? ' (customised)' : ' (all equal)'}`),
-    h('table', { class: 'mk-odds-table' }, h('thead', {}, h('tr', {}, h('th', {}, 'Card'), h('th', {}, 'Rarity'), h('th', {}, 'Weight'), h('th', {}, 'Chance per card drawn'))),
-      h('tbody', {}, all.map((id) => { const c = bp.cards.find((k) => k.id === id); const w = sl.weights?.[id] ?? 1; return h('tr', { class: cls(!w && 'off') },
+  const key = `odds:${sp.join('.')}`;
+  return fold(key, changed && all.length <= 40, [h('span', {}, 'Likelihoods'), h('span', { class: 'mk-fold-state' }, `${all.length} cards · ${changed ? 'customised' : 'all equal'}`)], 'mk-fold mk-odds', () => {
+    const L = searchList(key, all, { noun: 'cards', per: 25, text: (id) => `${bp.cards.find((k) => k.id === id)?.name ?? id} ${bp.cards.find((k) => k.id === id)?.rarity ?? 'common'}` });
+    return [L.bar, h('table', { class: 'mk-odds-table' }, h('thead', {}, h('tr', {}, h('th', {}, 'Card'), h('th', {}, 'Rarity'), h('th', {}, 'Weight'), h('th', {}, 'Chance per card drawn'))),
+      h('tbody', {}, L.page.map((id) => { const c = bp.cards.find((k) => k.id === id); const w = sl.weights?.[id] ?? 1; return h('tr', { class: cls(!w && 'off') },
         h('td', {}, c?.name ?? id), h('td', { class: 'muted' }, c?.rarity ?? 'common'),
         h('td', {}, h('input', { type: 'number', min: 0, max: 100, step: 0.5, value: w, 'aria-label': `Weight of ${c?.name ?? id}`, onchange: (e: Event) => A.mkEdit((x: Blueprint) => {
           let t: any = x; for (const k of sp) t = t[k]; const v = Math.max(0, Number((e.target as HTMLInputElement).value) || 0);
           t.weights ??= {}; if (v === 1) delete t.weights[id]; else t.weights[id] = v; if (!Object.keys(t.weights).length) delete t.weights; }) })),
         h('td', {}, w ? `${(100 * (odds.get(id) ?? 0)).toFixed(1)}%` : 'never')); }))),
-    changed && h('button', { class: 'ghost', onclick: () => A.mkEdit((x: Blueprint) => { let t: any = x; for (const k of sp) t = t[k]; delete t.weights; }) }, 'Make all equal again'));
+    changed && h('button', { class: 'ghost', onclick: () => A.mkEdit((x: Blueprint) => { let t: any = x; for (const k of sp) t = t[k]; delete t.weights; }) }, 'Make all equal again')]; });
 }
 /** Collectible cards (for card pickers). */
 const collectible = (bp: Blueprint): [string, string][] => bp.cards.filter((c) => !['token', 'leader'].includes(bp.types.find((t) => t.id === c.type)?.role ?? '')).map((c) => [c.id, c.name]);
 /** A list of cards: chips with ✕, and a picker that adds one. */
 function cardPicker(bp: Blueprint, A: any, path: Path, label: string) {
   const list = (get(bp, path) ?? []) as string[];
-  return h('div', { class: 'mk-row mk-cardpick' }, h('span', { class: 'muted' }, label),
-    list.map((id, i) => h('span', { class: 'chip' }, bp.cards.find((c) => c.id === id)?.name ?? id, h('button', { class: 'x', 'aria-label': 'Remove', onclick: () => A.mkEdit((b: Blueprint) => { get(b, path).splice(i, 1); }) }, '✕'))),
-    h('select', { 'aria-label': `Add to ${label}`, onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; if (!v) return; A.mkEdit((b: Blueprint) => { let o: any = b; for (const k of path.slice(0, -1)) o = (o[k] ??= {}); (o[path[path.length - 1]] ??= []).push(v); }); } },
-      [['', '+ add a card'], ...collectible(bp)].map(([v, l]) => h('option', { value: v }, l))));
+  return h('div', { class: 'mk-cardpick' }, pickMany(`cards:${path.join('.')}`, () => collectible(bp), list, (next) => A.mkSet(path, next.length ? next : undefined), { label }));
 }
 /** Duplicate protection (extra copies become currency) and crafting (make a card for a price), by rarity. */
 function dupesCraftPanel(bp: Blueprint, A: any) {
@@ -1268,19 +1333,23 @@ const unitOpts = (bp: Blueprint): [string, string][] => bp.cards.filter((c) => [
 /** Checkbox list of other battles and runs, for a gate field (requires, requiresAny, excludes). */
 function gateRow(bp: Blueprint, A: any, path: Path, key: 'requires' | 'requiresAny' | 'excludes', label: string, self: string) {
   const camp = bp.economy!.campaign!;
-  const others = [...camp.encounters.map((e) => [e.id, e.name]), ...(camp.runs ?? []).map((r) => [r.id, `🏁 ${r.name}`])].filter(([id]) => id !== self);
-  if (!others.length) return null;
+  if (camp.encounters.length + (camp.runs?.length ?? 0) < 2) return null;
   const cur = (get(bp, [...path, key]) ?? []) as string[];
-  return h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, label), others.map(([id, name]) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: cur.includes(id),
-    onchange: (e: Event) => A.mkEdit((b: Blueprint) => { const t = get(b, path); const on = (e.target as HTMLInputElement).checked; t[key] = on ? [...new Set([...(t[key] ?? []), id])] : (t[key] ?? []).filter((q: string) => q !== id); if (!t[key].length) delete t[key]; }) }), name)));
+  return pickMany(`gate:${self}:${key}`, () => battleOpts(bp).filter(([id]) => id !== self), cur, (next) => A.mkSet([...path, key], next.length ? next : undefined), { label, placeholder: '+ add a battle (search by name)' });
 }
+const battleOpts = (bp: Blueprint): [string, string][] => { const c = bp.economy!.campaign!; return [...c.encounters.map((e) => [e.id, `${e.name} (vs ${e.opponent}, tier ${e.tier})`] as [string, string]), ...(c.runs ?? []).map((r) => [r.id, `🏁 ${r.name}`] as [string, string])]; };
 /** A fold-out section whose open/closed state survives redraws (the whole screen is rebuilt on every edit). */
 const FOLDS = new Map<string, boolean>();
-function fold(key: string, open: boolean, summary: Child[], cls0: string, ...kids: Child[]) {
-  const d = h('details', { class: cls0, open: FOLDS.get(key) ?? open, 'data-fold': key }, h('summary', {}, summary), kids) as HTMLDetailsElement;
-  d.addEventListener('toggle', () => FOLDS.set(key, d.open));
+function fold(key: string, open: boolean, summary: Child[], cls0: string, ...kids: (Child | (() => Child))[]) {
+  const isOpen = FOLDS.get(key) ?? open;
+  // a body given as a function is only built while the fold is open, so long lists of folds stay cheap
+  const lazy = kids.length === 1 && typeof kids[0] === 'function';
+  const body = lazy ? (isOpen ? (kids[0] as () => Child)() : null) : kids as Child[];
+  const d = h('details', { class: cls0, open: isOpen, 'data-fold': key }, h('summary', {}, summary), body) as HTMLDetailsElement;
+  d.addEventListener('toggle', () => { const was = FOLDS.get(key) ?? open; FOLDS.set(key, d.open); if (lazy && d.open && !was) redraw(); });
   return d;
 }
+const openFold = (key: string) => FOLDS.set(key, true);
 /** Rewards as a small table: one row per occasion, one column per currency. */
 function moneyTable(bp: Blueprint, A: any, rows: [Path, string][]) {
   const cur = bp.economy!.currencies;
@@ -1291,6 +1360,15 @@ function moneyTable(bp: Blueprint, A: any, rows: [Path, string][]) {
 const sumMoney = (bp: Blueprint, r?: Record<string, number>) => bp.economy!.currencies.filter((c) => r?.[c.id]).map((c) => `${r![c.id]} ${c.icon || c.name}`).join(' + ');
 /** One campaign battle: who and how on the left, rewards on the right, then optional fold-outs. */
 function battleEditor(bp: Blueprint, A: any, en: EncounterBP, ei: number, deckOpts: [string, string][], tierOpts: [string, string][]) {
+  const camp = bp.economy!.campaign!;
+  const gated = [...(en.requires ?? []), ...(en.requiresAny ?? [])].length;
+  const d = fold(`b:${en.id}`, camp.encounters.length <= 8 && ei === camp.encounters.length - 1,
+    [`${en.portrait ?? '⚔'} ${en.name} — vs ${en.opponent} (tier ${en.tier}${gated ? `, after ${gated} win${gated > 1 ? 's' : ''}` : ''})`], 'mk-sub mk-battle',
+    () => battleBody(bp, A, en, ei, deckOpts, tierOpts));
+  d.dataset.battle = en.id;
+  return d;
+}
+function battleBody(bp: Blueprint, A: any, en: EncounterBP, ei: number, deckOpts: [string, string][], tierOpts: [string, string][]): Child {
   const camp = bp.economy!.campaign!, packs = bp.economy!.shop?.boosters ?? [];
   const ep: Path = ['economy', 'campaign', 'encounters', ei];
   const setEn = (fn: (t: EncounterBP, b: Blueprint) => void) => A.mkEdit((b: Blueprint) => fn(b.economy!.campaign!.encounters[ei], b));
@@ -1309,8 +1387,7 @@ function battleEditor(bp: Blueprint, A: any, en: EncounterBP, ei: number, deckOp
   const pay = h('section', { class: 'mk-box' }, h('h4', {}, 'Rewards'),
     moneyTable(bp, A, [[[...ep, 'first'], 'First win'], [[...ep, 'repeat'], 'Each replay win'], [[...ep, 'loss'], 'A loss']]),
     cardPicker(bp, A, [...ep, 'cards'], 'First win: cards'), cardPicker(bp, A, [...ep, 'choose'], 'First win: choose one of'),
-    packs.length > 0 && h('div', { class: 'mk-row' }, h('span', { class: 'muted' }, 'Packs on the first win:'), packs.map((p) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!en.packs?.includes(p.id),
-      onchange: (e: Event) => setEn((t) => { const on = (e.target as HTMLInputElement).checked; t.packs = on ? [...(t.packs ?? []), p.id] : (t.packs ?? []).filter((q) => q !== p.id); }) }), p.name))));
+    packs.length > 0 && pickMany(`packs:${en.id}`, () => packs.map((p) => [p.id, p.name] as [string, string]), en.packs ?? [], (next) => setEn((t) => { if (next.length) t.packs = next; else delete t.packs; }), { label: 'Packs on the first win' }));
   const unlock = camp.encounters.length + (camp.runs?.length ?? 0) > 1 && fold(`b:${en.id}:gates`, false, opt('🔒', 'Unlocking', gated ? `after ${gated} battle${gated > 1 ? 's' : ''}` : 'open from the start', gated > 0), 'mk-fold mk-wide',
     gateRow(bp, A, ep, 'requires', 'Unlocked after beating all of:', en.id), gateRow(bp, A, ep, 'requiresAny', 'Or after any one of:', en.id), gateRow(bp, A, ep, 'excludes', 'Closes for good if you beat (pick a path):', en.id));
   const bonus = fold(`b:${en.id}:bonus`, false, opt('⭐', 'Bonus objective', en.bonus ? `${[en.bonus.turns && `≤${en.bonus.turns} turns`, en.bonus.life && `${en.bonus.life}+ life`].filter(Boolean).join(', ') || 'any win'}${sumMoney(bp, en.bonus.reward) ? ` → ${sumMoney(bp, en.bonus.reward)}` : ''}` : 'off', !!en.bonus), 'mk-fold',
@@ -1321,25 +1398,21 @@ function battleEditor(bp: Blueprint, A: any, en: EncounterBP, ei: number, deckOp
     h('div', { class: 'mk-form' },
       life && num(bp, A, [...ep, 'twists', 'oppLife'], { label: 'Opponent extra life', min: -1000, max: 100000 }), life && num(bp, A, [...ep, 'twists', 'myLife'], { label: 'Your extra life (− = handicap)', min: -1000, max: 100000 }),
       num(bp, A, [...ep, 'twists', 'oppCards'], { label: 'Opponent extra cards', min: 0, max: 10 }), num(bp, A, [...ep, 'twists', 'myCards'], { label: 'Your extra cards', min: 0, max: 10 }),
-      sel(bp, A, [...ep, 'twists', 'oppUnit'], [['', 'none'], ...unitOpts(bp)], { label: 'Opponent starts with', map: (v) => v || undefined }),
-      sel(bp, A, [...ep, 'twists', 'myUnit'], [['', 'none'], ...unitOpts(bp)], { label: 'You start with', map: (v) => v || undefined })));
+      pickOne(`tw:${en.id}:opp`, () => unitOpts(bp), en.twists?.oppUnit, (v) => A.mkSet([...ep, 'twists', 'oppUnit'], v), { label: 'Opponent starts with', none: 'none' }),
+      pickOne(`tw:${en.id}:me`, () => unitOpts(bp), en.twists?.myUnit, (v) => A.mkSet([...ep, 'twists', 'myUnit'], v), { label: 'You start with', none: 'none' })));
   const boss = fold(`b:${en.id}:boss`, false, opt('👑', 'Boss phase', en.boss ? `${en.boss.at === 'life' ? `at ${en.boss.n} life` : `from turn ${en.boss.n}`}` : 'off', !!en.boss), 'mk-fold',
     h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!en.boss, 'data-act': 'mk-boss', onchange: (e: Event) => setEn((t, b) => { if ((e.target as HTMLInputElement).checked) t.boss = { at: b.win.life > 0 ? 'life' : 'turn', n: b.win.life > 0 ? Math.max(1, Math.round(b.win.life / 2)) : 5, say: 'Now I am angry!', aggressive: true }; else delete t.boss; }) }), 'The opponent changes partway through'),
     en.boss && h('div', { class: 'mk-form' }, sel(bp, A, [...ep, 'boss', 'at'], life ? [['life', 'when its life drops to'], ['turn', 'from turn']] : [['turn', 'from turn']], { label: 'Starts' }), num(bp, A, [...ep, 'boss', 'n'], { label: 'N', min: 1, max: 100000 }),
-      sel(bp, A, [...ep, 'boss', 'summon'], [['', 'no summon'], ...unitOpts(bp)], { label: 'Summons', map: (v) => v || undefined }), chk(bp, A, [...ep, 'boss', 'aggressive'], 'Fights harder (attacks more)')),
+      pickOne(`boss:${en.id}`, () => unitOpts(bp), en.boss?.summon, (v) => A.mkSet([...ep, 'boss', 'summon'], v), { label: 'Summons', none: 'no summon' }), chk(bp, A, [...ep, 'boss', 'aggressive'], 'Fights harder (attacks more)')),
     en.boss && txt(bp, A, [...ep, 'boss', 'say'], { label: 'It says', wide: true }));
   const talk = fold(`b:${en.id}:talk`, false, opt('💬', 'Dialogue', lines ? `${lines} line${lines > 1 ? 's' : ''}` : 'none', lines > 0), 'mk-fold mk-wide',
     h('div', { class: 'mk-lines-grid' }, linesEditor(bp, A, [...ep, 'before'], 'Before the battle', en.opponent), linesEditor(bp, A, [...ep, 'win'], 'After a win', en.opponent), linesEditor(bp, A, [...ep, 'lose'], 'After a loss', en.opponent)));
-  const d = fold(`b:${en.id}`, ei === camp.encounters.length - 1,
-    [`${en.portrait ?? '⚔'} ${en.name} — vs ${en.opponent} (tier ${en.tier}${gated ? `, after ${gated} win${gated > 1 ? 's' : ''}` : ''})`], 'mk-sub mk-battle',
-    h('div', { class: 'mk-bgrid' }, who, pay), h('div', { class: 'mk-folds' }, unlock, bonus, twists, boss, talk));
-  d.dataset.battle = en.id;
-  return d;
+  return [h('div', { class: 'mk-bgrid' }, who, pay), h('div', { class: 'mk-folds' }, unlock, bonus, twists, boss, talk)];
 }
 /** The stuck-player check, shown in the station. */
 function economyCheck(bp: Blueprint) {
   const iss = economyIssues(bp);
-  return panel('Can players get stuck?', iss.length ? h('ul', { class: 'mk-econ-check' }, iss.map((q) => h('li', { class: q.level }, `${q.level === 'bug' ? '⛔' : '💡'} ${q.text}`)))
+  return panel('Can players get stuck?', iss.length ? h('ul', { class: 'mk-econ-check' }, capped('mk-econ', iss.map((q) => h('li', { class: q.level }, `${q.level === 'bug' ? '⛔' : '💡'} ${q.text}`)), 8))
     : h('p', { class: 'good', 'data-check': 'ok' }, '✓ Every battle can be unlocked, and every item can be bought and afforded.'));
 }
 /** Battle runs: battles won in a row with one deck; a loss starts the run over. */
@@ -1349,20 +1422,18 @@ function runsPanel(bp: Blueprint, A: any) {
   const tierOpts = camp.tiers.map((t, i) => [String(i + 1), `${i + 1}. ${t}`] as [string, string]);
   const encOpts = camp.encounters.map((e) => [e.id, e.name] as [string, string]);
   return panel('Battle runs', hint('A run is a series of battles that must be won in a row with the same deck; a loss starts it over. Its battles are only played through the run. Rewards are paid when the whole run is won.'),
-    runs.map((r, ri) => { const rp: Path = ['economy', 'campaign', 'runs', ri]; const d = fold(`r:${r.id}`, ri === runs.length - 1, [`🏁 ${r.name} — ${r.battles.length} battles in a row`], 'mk-sub mk-run',
+    ((L) => [L.bar, L.page.map(({ r, ri }) => { const rp: Path = ['economy', 'campaign', 'runs', ri]; const d = fold(`r:${r.id}`, runs.length <= 3 && ri === runs.length - 1, [`🏁 ${r.name} — ${r.battles.length} battles in a row (tier ${r.tier})`], 'mk-sub mk-run', () => [
       row(txt(bp, A, [...rp, 'name'], { label: 'Run name' }), txt(bp, A, [...rp, 'portrait'], { label: 'Icon' }), sel(bp, A, [...rp, 'tier'], tierOpts, { label: 'Tier', map: Number }),
         h('button', { class: 'x', onclick: () => A.mkEdit((b: Blueprint) => { b.economy!.campaign!.runs!.splice(ri, 1); }), 'aria-label': 'Remove run' }, '🗑')),
-      h('ol', { class: 'mk-run-list' }, r.battles.map((bid, bi) => h('li', {}, camp.encounters.find((e) => e.id === bid)?.name ?? bid,
-        bi > 0 && h('button', { class: 'ghost', 'aria-label': 'Move up', onclick: () => A.mkEdit((b: Blueprint) => { const l = b.economy!.campaign!.runs![ri].battles; [l[bi - 1], l[bi]] = [l[bi], l[bi - 1]]; }) }, '↑'),
-        h('button', { class: 'x', 'aria-label': 'Remove from run', onclick: () => A.mkEdit((b: Blueprint) => { b.economy!.campaign!.runs![ri].battles.splice(bi, 1); }) }, '✕')))),
-      h('select', { 'aria-label': 'Add a battle to the run', 'data-act': 'mk-run-add', onchange: (e: Event) => { const v = (e.target as HTMLSelectElement).value; if (v) A.mkEdit((b: Blueprint) => { b.economy!.campaign!.runs![ri].battles.push(v); }); } },
-        [['', '+ add a battle'], ...encOpts.filter(([id]) => !runs.some((q) => q.battles.includes(id)))].map(([v, l]) => h('option', { value: v }, l))),
+      pickMany(`run:${r.id}`, () => battleOpts(bp).filter(([id]) => camp.encounters.some((e) => e.id === id) && !runs.some((q) => q !== r && q.battles.includes(id))), r.battles,
+        (next) => A.mkSet([...rp, 'battles'], next), { label: 'Battles, in order', ordered: true, placeholder: '+ add a battle (search by name)' }),
       fold(`r:${r.id}:gates`, false, [h('span', {}, '🔒 Unlocking'), h('span', { class: cls('mk-fold-state', !!(r.requires?.length || r.requiresAny?.length) && 'on') }, r.requires?.length || r.requiresAny?.length ? `after ${(r.requires?.length ?? 0) + (r.requiresAny?.length ?? 0)} battle(s)` : 'open from the start')], 'mk-fold',
         gateRow(bp, A, rp, 'requires', 'Unlocked after beating all of:', r.id), gateRow(bp, A, rp, 'requiresAny', 'Or after any one of:', r.id)),
       moneyTable(bp, A, [[[...rp, 'first'], 'Run reward (first)'], [[...rp, 'repeat'], 'Each later run']]),
       fold(`r:${r.id}:talk`, false, [h('span', {}, '💬 Dialogue'), h('span', { class: 'mk-fold-state' }, `${(r.before?.length ?? 0) + (r.win?.length ?? 0) + (r.lose?.length ?? 0)} lines`)], 'mk-fold',
-        h('div', { class: 'mk-lines-grid' }, linesEditor(bp, A, [...rp, 'before'], 'Before the run', 'Narrator'), linesEditor(bp, A, [...rp, 'win'], 'After winning the run', 'Narrator'), linesEditor(bp, A, [...rp, 'lose'], 'When the run is lost', 'Narrator')))); d.dataset.run = r.id; return d; }),
+        h('div', { class: 'mk-lines-grid' }, linesEditor(bp, A, [...rp, 'before'], 'Before the run', 'Narrator'), linesEditor(bp, A, [...rp, 'win'], 'After winning the run', 'Narrator'), linesEditor(bp, A, [...rp, 'lose'], 'When the run is lost', 'Narrator')))]); d.dataset.run = r.id; return d; })])(searchList('mk-runs', runs.map((r, ri) => ({ r, ri })), { noun: 'runs', per: 12, text: ({ r }) => `${r.name} ${r.id}` })),
     h('button', { 'data-act': 'mk-add-run', onclick: () => A.mkEdit((b: Blueprint) => { const c2 = b.economy!.campaign!; const list = (c2.runs ??= []);
+      const rid = nextId('run', [...list.map((q) => q.id), ...c2.encounters.map((e) => e.id)]); openFold(`r:${rid}`); toLastPage('mk-runs');
       list.push({ id: nextId('run', [...list.map((q) => q.id), ...c2.encounters.map((e) => e.id)]), name: 'The Gauntlet', portrait: '🏁', battles: [], tier: c2.tiers.length, first: { [b.economy!.currencies[0].id]: 150 }, repeat: { [b.economy!.currencies[0].id]: 30 },
         before: [{ speaker: 'Narrator', text: 'Win them all in a row, with one deck. Lose once and you start over.' }] }); }, 'campaign') }, '+ Battle run'));
 }
@@ -1376,14 +1447,18 @@ function campaignView(bp: Blueprint, A: any) {
     panel('Story', row(txt(bp, A, ['economy', 'campaign', 'name'], { label: 'Campaign name', wide: true })), linesEditor(bp, A, ['economy', 'campaign', 'intro'], 'Opening dialogue', 'Narrator')),
     ...(shopOn(bp) ? [] : economyBasics(bp, A)),
     panel('Tiers', hint('Battles are grouped into tiers, shown in order on the campaign map. Lock a battle behind others to make players climb.'),
-      camp.tiers.map((_, i) => row(txt(bp, A, ['economy', 'campaign', 'tiers', i], { label: `Tier ${i + 1}` }),
-        camp.tiers.length > 1 && h('button', { class: 'x', onclick: () => A.mkEdit((b: Blueprint) => { const c2 = b.economy!.campaign!; c2.tiers.splice(i, 1); for (const e of c2.encounters) if (e.tier > i + 1) e.tier--; else if (e.tier === i + 1) e.tier = Math.max(1, i); }), 'aria-label': 'Remove tier' }, '🗑'))),
+      h('div', { class: 'mk-tiers' }, camp.tiers.map((_, i) => h('div', { class: 'mk-tier' }, txt(bp, A, ['economy', 'campaign', 'tiers', i], { label: `Tier ${i + 1} · ${camp.encounters.filter((e) => e.tier === i + 1).length} battles` }),
+        camp.tiers.length > 1 && h('button', { class: 'x', onclick: () => A.mkEdit((b: Blueprint) => { const c2 = b.economy!.campaign!; c2.tiers.splice(i, 1); for (const e of c2.encounters) if (e.tier > i + 1) e.tier--; else if (e.tier === i + 1) e.tier = Math.max(1, i); }), 'aria-label': 'Remove tier' }, '🗑')))),
       h('button', { class: 'chip', onclick: () => A.mkEdit((b: Blueprint) => { b.economy!.campaign!.tiers.push(`Chapter ${b.economy!.campaign!.tiers.length + 1}`); }) }, '+ tier')),
     economyCheck(bp),
     runsPanel(bp, A),
     panel('Battles', hint('Opponents play a deck you designed in Decks. Rewards are paid in each currency: a first win, each replay win, and even a loss.'),
-      camp.encounters.map((en, ei) => battleEditor(bp, A, en, ei, deckOpts, tierOpts)),
-      h('button', { 'data-act': 'mk-add-battle', onclick: () => A.mkEdit((b: Blueprint) => { const c2 = b.economy!.campaign!; const id = nextId('battle', c2.encounters.map((e) => e.id));
+      ((L) => [L.bar, L.page.map(({ en, ei }) => battleEditor(bp, A, en, ei, deckOpts, tierOpts))])(searchList('mk-battles', camp.encounters.map((en, ei) => ({ en, ei })), {
+        noun: 'battles', per: 20, text: ({ en }) => `${en.name} ${en.opponent} ${en.id} ${bp.decks.find((d) => d.id === en.deck)?.name ?? ''}`,
+        filters: [{ id: 'tier', label: 'Tier', options: [['', 'All tiers'], ...tierOpts], test: ({ en }, v) => String(en.tier) === v },
+          { id: 'ai', label: 'AI', options: [['', 'Any AI'], ...AI_LEVELS], test: ({ en }, v) => en.ai === v }],
+        sorts: [['name', 'name', (a, b) => a.en.name.localeCompare(b.en.name)], ['tier', 'tier', (a, b) => a.en.tier - b.en.tier]] })),
+      h('button', { 'data-act': 'mk-add-battle', onclick: () => A.mkEdit((b: Blueprint) => { const c2 = b.economy!.campaign!; const id = nextId('battle', c2.encounters.map((e) => e.id)); openFold(`b:${id}`); toLastPage('mk-battles');
         const prev = c2.encounters[c2.encounters.length - 1];
         c2.encounters.push({ id, name: `Battle ${c2.encounters.length + 1}`, opponent: 'A Challenger', portrait: '⚔', deck: b.decks[c2.encounters.length % Math.max(1, b.decks.length)]?.id ?? '', ai: 'heuristic', tier: prev?.tier ?? 1,
           ...(prev ? { requires: [prev.id] } : {}), first: { [b.economy!.currencies[0].id]: 50 }, repeat: { [b.economy!.currencies[0].id]: 10 }, repeatable: true,

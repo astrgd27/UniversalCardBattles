@@ -28,6 +28,18 @@ Every interface must use the full screen width: prefer more horizontal and less 
 - Avoid one-field-per-row stacks, labels floating beside inputs, and rows stretched edge to edge with lots of empty space.
 - After a change, check the screen at a wide desktop (~1900px) and at iPad (~1024px). In your report, note that you did this check.
 
+## Scale check (do this whenever a screen lists game content)
+
+Full TCGs have thousands of cards, hundreds of keywords, tribes and sets, and single-player games can have hundreds of battles. No screen may assume a small game.
+- Never render one control per item of a content list (a checkbox per battle, a dropdown with every card, every card face at once). Use the helpers in `apps/web/src/ui/scale.ts`:
+  - `searchList`: search, filters, sort and paging for a list.
+  - `pickMany` / `pickOne`: searchable pickers, which can create new values (for example traits).
+  - `pager`: paging only.
+  - `capped`: show N items, then "show all".
+  - `foldBox`, and `fold()` in the Workshop: lazy fold-outs whose body is only built while open.
+- Long lists of editors (battles, runs, packs, shop items, keywords) are searchable lists of lazy fold-outs. Each fold-out's header summarises the item.
+- Test with the full-size game: `npm run -s stress -- --out=<file>` writes a 2,000-card, 300-battle `.maker.json`, and `stress.test.ts` checks that it builds. Every Workshop station and game screen should render in well under a second with it.
+
 ## Layout
 
 - `packages/engine/src`: the kernel (types, util, rng, expr, effects, match, view, validate, module). It is browser-safe and has no node imports.
