@@ -245,6 +245,17 @@ try {
   await page.click('text=← My Card Game').catch(() => page.goBack());
   await page.click('[data-menu=decks]');
   ok(await page.isVisible('.screen'), 'deckbuilder opens');
+  // collection and deck are separate: pick a starter deck to copy, add from the collection, remove from the deck list
+  const starter = await page.$eval('[data-act=db-pick] optgroup[label^="Starter"] option', (o) => o.value);
+  await page.selectOption('[data-act=db-pick]', starter);
+  ok((await page.locator('.db-deck .dl-row').count()) > 0, 'the deck list shows the copied deck');
+  ok((await page.locator('.db-pool [data-pool]').count()) <= 24, 'the collection is paged');
+  const count = async () => Number(await page.textContent('.db-count strong'));
+  const n0 = await count();
+  await page.click('.db-pool .db-card:not(.full) .card >> nth=0');
+  ok((await count()) === n0 + 1, 'clicking a collection card adds it');
+  await page.click('.db-deck .dl-row >> nth=0 >> button[aria-label^=Remove]');
+  ok((await count()) === n0, 'the deck list removes it');
   await page.click('text=← My Card Game').catch(() => page.goBack());
   await page.click('[data-menu=gallery]');
   ok(await page.$$eval('.card', (c) => c.length) >= 5, 'gallery shows the cards');

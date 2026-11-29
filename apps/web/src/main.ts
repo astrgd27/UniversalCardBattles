@@ -52,6 +52,7 @@ export interface UI {
   autoPassed?: number; // responses skipped for you (auto-pass)
   known?: Map<string, string>; // object id -> card id, for every card this viewer has seen this match (names in beats and the log)
   edit: DeckEdit | null;
+  db?: { page: number; tab: 'pool' | 'deck'; view: 'list' | 'cards'; hideMax: boolean; unowned: boolean; per: number }; // deckbuilder view state
   filter: string;
   gallery: string | null; // card id enlarged in the gallery
   profile: Profile | null; // campaign profile of the open module
@@ -305,6 +306,7 @@ export function pendingDialogue(): { seq: number; speaker: string; text: string 
   return null;
 }
 export const campaign = (): Campaign | undefined => (ui.mod ? campaignOf(ui.mod) : undefined);
+export const dbState = (): NonNullable<UI['db']> => (ui.db ??= { page: 0, tab: 'pool', view: 'list', hideMax: false, unowned: false, per: 24 });
 function saveProfile() {
   if (!ui.mod || !ui.profile || ui.preview) return;
   const key = PROFILE(ui.mod.manifest.moduleId);
@@ -591,9 +593,11 @@ export const actions = {
     if (ui.edit?.original === name) ui.edit = null;
     redraw();
   },
-  setFilter(f: string) { ui.filter = f; redraw(); },
-  toggleFacet(token: string) { ui.filter = toggleToken(ui.filter, token); redraw(); },
-  setSort(k: SortKey) { ui.sort = k; redraw(); },
+  setFilter(f: string) { ui.filter = f; if (ui.db) ui.db.page = 0; redraw(); },
+  toggleFacet(token: string) { ui.filter = toggleToken(ui.filter, token); if (ui.db) ui.db.page = 0; redraw(); },
+  setSort(k: SortKey) { ui.sort = k; if (ui.db) ui.db.page = 0; redraw(); },
+  /** Deckbuilder view state: page, tab (narrow screens), deck view, collection toggles. */
+  setDb(patch: Partial<NonNullable<UI['db']>>) { ui.db = { ...dbState(), ...patch }; redraw(); },
   sampleHand(n: number) {
     const all = Object.values(ui.edit!.deck)[0] ?? [];
     const pool = [...all];

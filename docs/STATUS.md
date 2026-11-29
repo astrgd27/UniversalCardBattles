@@ -564,6 +564,13 @@ A survey of about 30 published TCG rulebooks (`docs/COVERAGE.md`, second table) 
 - Booster slots draw from filters (rarity, type, color, set) or from a hand-picked card list, with per-card **weights** (shown as chances per draw; 0 = never).
 - Lint warns about empty slots (they are skipped). Test: `economy.test.ts` ("boosters:").
 
+## Done: deckbuilder redesign (collection and deck kept apart)
+- Modelled on today's digital deckbuilders: the collection browser and the deck list are separate panes, so a 2,000-card pool never hides what is in the deck.
+- **Collection (left):** search, sort, type chips, and "More filters" (keywords and cost) folded away. It is paged (12/24/48/96 a page). Click a card to add a copy. Badges show copies in the deck against the limit. Cards at their limit can be hidden. In a campaign, cards you don't own are hidden unless you turn on "Show cards I don't own".
+- **Deck (right, sticky):** a count meter against the target size, the cost curve, type totals, and legality problems. It has a compact list grouped by type (cost, name, ×n, −/+; hover shows the card) or a Cards view (click to remove). A section switch covers side and extra decks.
+- **Deck picker:** a dropdown of your decks and the starter decks (starters open as an editable copy), plus New deck, Delete and the deck rules.
+- On narrow screens, Collection and Deck tabs replace the two columns.
+
 ## Possible next steps
 - NIGHTFALL: the remaining art; human playtests to confirm the AI-tuned numbers.
 - Shadow Earth: card art prompts, a tutorial, human playtests of the 2.0 numbers.

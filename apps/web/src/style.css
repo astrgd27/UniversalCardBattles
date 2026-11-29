@@ -1010,3 +1010,47 @@ svg.sel-arrows { color: var(--accent2); }
 .mk-odds-table th, .mk-odds-table td { padding: 2px 8px; text-align: left; }
 .mk-odds-table tr.off { opacity: .45; }
 .mk-odds-table input { width: 64px; }
+/* ---- deckbuilder: collection and deck as separate areas ---- */
+.db .db-picker { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; max-width: 1400px; margin: 0 auto 10px; padding: 0 12px; }
+.db .db-picker select { min-width: 220px; }
+.db .db-format summary { cursor: pointer; font-size: 13px; }
+.db-editor { max-width: 1400px; margin: 0 auto; padding: 0 12px; }
+.db-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.db-head .deck-name { font-size: 18px; font-weight: 700; min-width: 200px; flex: 1 1 220px; }
+.db-cols { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 16px; align-items: start; }
+.db-tabs { display: none; }
+.db-pool { min-width: 0; }
+.db-toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 6px 0 10px; font-size: 13px; }
+.db-pager { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.db-pool > .db-pager { justify-content: center; margin: 12px 0; }
+.db-grid { gap: 12px; }
+.db-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.db-card .card { cursor: pointer; transition: transform .12s, opacity .12s; }
+.db-card:not(.full) .card:hover { transform: translateY(-3px); }
+.db-card.full .card { opacity: .42; cursor: not-allowed; }
+.db-card.unowned .card { filter: grayscale(1); }
+.db-card.in .card { box-shadow: 0 0 0 2px var(--accent); }
+.db-badge { position: absolute; top: -6px; right: -6px; z-index: 2; min-width: 28px; padding: 2px 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 800; text-align: center; box-shadow: 0 2px 6px rgba(0,0,0,.35); }
+.db-owned { font-size: 11px; }
+.db-deck { position: sticky; top: 8px; max-height: calc(100vh - 24px); overflow: auto; padding: 12px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.db-count { font-size: 15px; }
+.db-count strong { font-size: 22px; }
+.db-meter { height: 6px; margin-top: 4px; border-radius: 999px; background: color-mix(in srgb, var(--line) 70%, transparent); overflow: hidden; }
+.db-meter i { display: block; height: 100%; background: var(--warn, #d9a40a); }
+.db-meter.ok i { background: var(--good, #2fbf71); } .db-meter.over i { background: var(--bad, #e5484d); }
+.db-errs summary { cursor: pointer; color: var(--bad, #e5484d); font-size: 13px; }
+.db-view { align-self: flex-start; }
+.db-group h4 { margin: 8px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; opacity: .75; }
+.db-list .dl-row { position: relative; }
+.dl-peek { display: none; position: absolute; right: calc(100% + 14px); top: 50%; transform: translateY(-50%); z-index: 20; pointer-events: none; }
+@media (hover: hover) { .db-list .dl-row:hover .dl-peek { display: block; } }
+.db-deckcards { gap: 10px; }
+@media (max-width: 900px) {
+  .db-cols { grid-template-columns: minmax(0, 1fr); }
+  .db-tabs { display: flex; gap: 6px; margin-bottom: 8px; position: sticky; top: 0; z-index: 5; }
+  .db-pool:not(.active), .db-deck:not(.active) { display: none; }
+  .db-deck { position: static; max-height: none; }
+  .dl-peek { display: none !important; }
+}
+.more-filters { margin: 4px 0; } .more-filters summary { cursor: pointer; font-size: 13px; opacity: .8; }
+.db .searchbar .facets { margin-top: 6px; }
