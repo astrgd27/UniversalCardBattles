@@ -377,6 +377,7 @@ export const actions = {
   },
   closeNote() { ui.note = null; redraw(); },
   closePeek() { ui.peek = null; redraw(); },
+  peekCard(id: string) { ui.peek = id; redraw(); },
   async linkSync(pick: boolean) {
     try {
       const msg = await connectSync(pick, async (text) => {

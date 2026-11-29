@@ -254,6 +254,12 @@ try {
   const n0 = await count();
   await page.click('.db-pool .db-card:not(.full) .card >> nth=0');
   ok((await count()) === n0 + 1, 'clicking a collection card adds it');
+  await page.click('.db-deck .dl-row >> nth=0 >> .dl-cost', { button: 'right' });
+  ok(await page.locator('.peek .card').isVisible(), 'right-clicking a deck row shows the card up close');
+  await page.keyboard.press('Escape');
+  await page.click('.db-deck .dl-row >> nth=0 >> button.dl-name');
+  ok(await page.locator('.peek .card').isVisible(), 'tapping a deck card name shows the card');
+  await page.click('.peek');
   await page.click('.db-deck .dl-row >> nth=0 >> button[aria-label^=Remove]');
   ok((await count()) === n0, 'the deck list removes it');
   await page.click('text=← My Card Game').catch(() => page.goBack());

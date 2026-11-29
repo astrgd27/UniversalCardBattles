@@ -154,8 +154,9 @@ function editor(ui: UI, A: any, m: Mod) {
   const row = ([id, n]: [string, number]) => {
     const c = m.card.get(id)!;
     const over = n > maxCopies(m, id) || (owned !== null && n > (owned[id] ?? 0));
-    return h('div', { class: cls('dl-row', over && 'over'), style: `--h:${hue(id)}`, 'data-deck': id },
-      h('span', { class: 'dl-cost' }, c.cost !== undefined ? String(costTotal(c.cost) ?? '·') : '·'), h('span', { class: 'dl-name' }, c.name), h('span', { class: 'dl-n' }, `×${n}`),
+    return h('div', { class: cls('dl-row', over && 'over'), style: `--h:${hue(id)}`, 'data-deck': id, 'data-card': id },
+      h('span', { class: 'dl-cost' }, c.cost !== undefined ? String(costTotal(c.cost) ?? '·') : '·'),
+      h('button', { class: 'dl-name', title: 'Read this card (or right-click the row)', 'aria-label': `Read ${c.name}`, onclick: () => A.peekCard(id) }, c.name), h('span', { class: 'dl-n' }, `×${n}`),
       h('button', { class: 'x', 'aria-label': `Remove ${c.name}`, onclick: () => A.removeCard(id) }, '−'),
       h('button', { class: 'x', 'aria-label': `Add ${c.name}`, disabled: n >= capOf(id), onclick: () => A.addCard(id) }, '+'),
       h('span', { class: 'dl-peek', 'aria-hidden': 'true' }, cardFace(m, id, { size: 'md' })));
@@ -170,6 +171,7 @@ function editor(ui: UI, A: any, m: Mod) {
       h('div', { class: 'muted' }, [...byType].map(([t, l]) => `${l.reduce((a, x) => a + x[1], 0)} ${label(t)}`).join(' · '), costs.length ? ` · avg cost ${(costs.reduce((a, b) => a + b, 0) / costs.length).toFixed(1)}` : '')),
     errs.length > 0 && h('details', { class: 'db-errs', open: errs.length <= 3 }, h('summary', {}, `${errs.length} thing${errs.length > 1 ? 's' : ''} to fix`), h('ul', { class: 'errs' }, errs.map((x) => h('li', {}, x)))),
     segmented(db.view, [['list', 'List'], ['cards', 'Cards']], (v: string) => A.setDb({ view: v as 'list' | 'cards' }), 'Deck view'),
+    h('p', { class: 'muted db-hint' }, db.view === 'list' ? 'Tap a name or right-click a row to read the card.' : 'Right-click or long-press a card to read it; tap it to remove a copy.'),
     !here.length ? h('p', { class: 'muted' }, 'Empty. Click cards in the collection to add them.')
       : db.view === 'list' ? h('div', { class: 'db-list' }, [...byType].map(([t, l]) => h('div', { class: 'db-group' },
           h('h4', {}, `${label(t)} (${l.reduce((a, x) => a + x[1], 0)})`), l.map(row))))
